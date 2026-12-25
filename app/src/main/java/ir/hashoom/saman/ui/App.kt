@@ -1,6 +1,14 @@
 package ir.hashoom.saman.ui
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import ir.hashoom.saman.LaunchRequest
+import ir.hashoom.saman.data.ThemeMode
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -19,31 +27,57 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
-fun App(model: AppViewModel = viewModel()) {
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF9FA8DA))
-    else lightColorScheme(primary = Color(0xFF3F51B5))
+fun App(request: LaunchRequest?, onHandled: () -> Unit, model: AppViewModel = viewModel()) {
+    val settings by model.settings.collectAsStateWithLifecycle()
+    val dark = when (settings.theme) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val accent = Color(settings.accent)
+    val colors = if (dark) darkColorScheme(primary = lerp(accent, Color.White, 0.45f))
+    else lightColorScheme(primary = accent)
+    val view_ = LocalView.current
+    SideEffect {
+        val window = (view_.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view_).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
 
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             val data by model.data.collectAsStateWithLifecycle()
             var view by rememberSaveable { mutableStateOf<String?>(null) }
             var taskId by rememberSaveable { mutableLongStateOf(0L) }
+            var focusAdd by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(request) {
+                if (request != null) {
+                    page = null
+                    taskId = request.taskId
+                    view = request.view
+                    focusAdd = request.addTask
+                    onHandled()
+                }
+            }
             val current = view
             var page by rememberSaveable { mutableStateOf<Page?>(null) }
             val task = data.tasks.firstOrNull { it.id == taskId }
 
             if (task != null) {
                 BackHandler { taskId = 0 }
-                DetailScreen(model, data, task, onBack = { taskId = 0 })
+                DetailScreen(model, data, task, settings.reminderHour, onBack = { taskId = 0 })
             } else if (current != null) {
                 BackHandler { view = null }
-                TaskScreen(model, data, View.decode(current), onBack = { view = null }, onOpen = { taskId = it })
+                TaskScreen(model, data, settings, View.decode(current), focusAdd, onBack = { view = null; focusAdd = false }, onOpen = { taskId = it })
             } else if (page != null) {
                 BackHandler { page = null }
                 val back = { page = null }
                 when (page) {
                     Page.TRANSFER -> TransferScreen(model, data, back)
                     Page.REPORTS -> ReportScreen(model, data, back)
+                    Page.SETTINGS -> SettingsScreen(model, settings, back)
                     else -> GoalsScreen(model, data, back)
                 }
             } else {

@@ -7,6 +7,7 @@ import androidx.room.withTransaction
 import ir.hashoom.saman.core.Jalali
 import ir.hashoom.saman.core.Repeat
 import ir.hashoom.saman.reminder.Reminders
+import ir.hashoom.saman.widget.Widgets
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -39,6 +40,7 @@ class Repository(context: Context) {
     suspend fun add(task: Task): Long {
         val id = dao.insert(task)
         Reminders.sync(app, task.copy(id = id))
+        Widgets.refresh(app)
         return id
     }
 
@@ -67,6 +69,7 @@ class Repository(context: Context) {
             }
         }
         (changed + spawned).forEach { Reminders.sync(app, it) }
+        Widgets.refresh(app)
     }
 
     private suspend fun spawnNext(done: Task): Task {
@@ -100,6 +103,7 @@ class Repository(context: Context) {
             }
         }
         removed.forEach { Reminders.cancel(app, it.id) }
+        Widgets.refresh(app)
         files.forEach { Files.of(app, it.uuid).delete() }
     }
 
@@ -117,6 +121,14 @@ class Repository(context: Context) {
             file.delete()
             throw e
         }
+    }
+
+    suspend fun addRecording(taskId: Long, recording: File, name: String) = withContext(Dispatchers.IO) {
+        val item = Attachment(taskId = taskId, name = name, mime = "audio/mp4")
+        val file = Files.of(app, item.uuid)
+        recording.copyTo(file)
+        recording.delete()
+        dao.insert(item)
     }
 
     suspend fun deleteAttachment(item: Attachment) {
@@ -141,14 +153,15 @@ class Repository(context: Context) {
         dao.deleteBatch(batchId)
     }
 
-    suspend fun addList(name: String) {
-        dao.insert(TaskList(name = name, position = dao.nextPosition()))
+    suspend fun addList(name: String, icon: String, color: Long) {
+        dao.insert(TaskList(name = name, position = dao.nextPosition(), icon = icon, color = color))
+        Widgets.refresh(app)
     }
 
     suspend fun listId(name: String): Long =
         dao.allLists().firstOrNull { it.name == name }?.id ?: dao.insert(TaskList(name = name, position = dao.nextPosition()))
 
-    suspend fun renameList(list: TaskList, name: String) = dao.update(list.copy(name = name))
+    suspend fun updateList(list: TaskList) = dao.update(list)
 
     /** Tasks of a deleted list are kept, without a list. */
     suspend fun deleteList(list: TaskList) = db.withTransaction {

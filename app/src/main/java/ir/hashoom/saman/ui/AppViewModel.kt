@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import ir.hashoom.saman.data.Settings
+import ir.hashoom.saman.data.SettingsStore
+import ir.hashoom.saman.widget.Widgets
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -112,6 +116,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun undoImport(id: Long): Unit = run { undoImport(id) }
     fun addAttachment(taskId: Long, uri: Uri): Unit = run { addAttachment(taskId, uri) }
+    fun addRecording(taskId: Long, file: File, name: String): Unit = run { addRecording(taskId, file, name) }
+
+    private val settingsStore = SettingsStore(application)
+    val settings = settingsStore.flow.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+    fun updateSettings(change: (Settings) -> Settings) {
+        viewModelScope.launch {
+            settingsStore.update(change)
+            Widgets.refresh(getApplication())
+        }
+    }
+
     fun deleteAttachment(item: Attachment): Unit = run { deleteAttachment(item) }
     fun addGoal(goal: Goal): Unit = run { addGoal(goal) }
     fun deleteGoal(goal: Goal): Unit = run { deleteGoal(goal) }
@@ -144,8 +159,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setDone(task: Task, done: Boolean) =
         edit(task.id) { it.copy(completedAt = if (done) it.completedAt ?: System.currentTimeMillis() else null) }
 
-    fun addList(name: String): Unit = run { addList(name) }
-    fun renameList(list: TaskList, name: String): Unit = run { renameList(list, name) }
+    fun addList(name: String, icon: String, color: Long): Unit = run { addList(name, icon, color) }
+    fun updateList(list: TaskList): Unit = run { updateList(list) }
     fun deleteList(list: TaskList): Unit = run { deleteList(list) }
     fun addStep(taskId: Long, title: String): Unit = run { addStep(taskId, title) }
     fun updateStep(step: Step): Unit = run { updateStep(step) }

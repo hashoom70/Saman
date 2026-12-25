@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,9 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,11 +47,9 @@ import ir.hashoom.saman.core.Jalali
 import ir.hashoom.saman.data.Task
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 
-private fun formatMoment(millis: Long): String {
+fun formatMoment(millis: Long): String {
     val time = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime()
     val clock = "%02d:%02d".format(java.util.Locale.US, time.hour, time.minute)
     return Jalali.format(time.toLocalDate().toEpochDay()) + "، " + Jalali.digits(clock)
@@ -62,7 +57,7 @@ private fun formatMoment(millis: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit) = key(task.id) {
+fun DetailScreen(model: AppViewModel, data: Data, task: Task, defaultHour: Int, onBack: () -> Unit) = key(task.id) {
     // Local text state keeps the cursor stable; every keystroke is also written to the database.
     var title by rememberSaveable { mutableStateOf(task.title) }
     var note by rememberSaveable { mutableStateOf(task.note) }
@@ -176,6 +171,7 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit
                 }
             }
             OutlinedButton({ attach.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text("افزودن عکس، فایل یا صوت") }
+            RecordButton(model, task.id)
             if (task.sourceList.isNotEmpty()) Text("فهرست مبدأ: ${task.sourceList}")
             if (task.important) Text("در Microsoft To Do مهم علامت خورده بود")
 
@@ -220,22 +216,7 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit
         JalaliDatePicker(task.dueDay, { pickReminderDay = false }) { reminderDay = it }
     }
     if (reminderDay != Long.MIN_VALUE) {
-        val time = rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = true)
-        val moment = LocalDateTime.of(LocalDate.ofEpochDay(reminderDay), LocalTime.of(time.hour, time.minute))
-            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val future = moment > System.currentTimeMillis()
-        AlertDialog(
-            onDismissRequest = { reminderDay = Long.MIN_VALUE },
-            title = { Text(if (future) "ساعت یادآوری" else "این زمان گذشته است") },
-            text = { TimePicker(time) },
-            confirmButton = {
-                TextButton(enabled = future, onClick = {
-                    edit { it.copy(reminderAt = moment) }
-                    reminderDay = Long.MIN_VALUE
-                }) { Text("ثبت") }
-            },
-            dismissButton = { TextButton({ reminderDay = Long.MIN_VALUE }) { Text("انصراف") } },
-        )
+        ReminderTimeDialog(reminderDay, defaultHour, { reminderDay = Long.MIN_VALUE }) { moment -> edit { it.copy(reminderAt = moment) } }
     }
     if (confirmDelete) {
         ConfirmDialog("این وظیفه برای همیشه حذف شود؟", { confirmDelete = false }) {

@@ -26,6 +26,9 @@ data class TaskList(
     val uuid: String = UUID.randomUUID().toString(),
     val name: String,
     val position: Int,
+    val icon: String = "",
+    /** ARGB, or 0 for the app accent. */
+    val color: Long = 0,
 )
 
 @Entity(
@@ -238,12 +241,27 @@ private val migration1to2 = object : Migration(1, 2) {
     }
 }
 
+private val migration2to3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE lists ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE lists ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
+        defaultLists.forEach { (name, icon) ->
+            db.execSQL("UPDATE lists SET icon = ? WHERE name = ?", arrayOf<Any>(icon, name))
+        }
+    }
+}
+
+private val defaultLists = listOf(
+    "خریدها" to "🛒", "ملاقات با افراد" to "🤝", "کارهای اینترنتی" to "🌐", "یادگیری و دغدغه‌ها" to "📚",
+    "تغییر عادت‌ها" to "🔁", "تجربیات و آموخته‌ها" to "💡", "پروژه‌ها" to "🚀",
+)
+
 @Database(
     entities = [
         TaskList::class, Task::class, Step::class, Change::class, Batch::class,
         Attachment::class, Goal::class, Stage::class, GoalLog::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -252,24 +270,19 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var instance: AppDatabase? = null
 
-        private val defaultLists = listOf(
-            "خریدها", "ملاقات با افراد", "کارهای اینترنتی", "یادگیری و دغدغه‌ها",
-            "تغییر عادت‌ها", "تجربیات و آموخته‌ها", "پروژه‌ها",
-        )
-
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "saman.db")
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
-                        defaultLists.forEachIndexed { index, name ->
+                        defaultLists.forEachIndexed { index, (name, icon) ->
                             db.execSQL(
-                                "INSERT INTO lists (uuid, name, position) VALUES (?, ?, ?)",
-                                arrayOf<Any>(UUID.randomUUID().toString(), name, index),
+                                "INSERT INTO lists (uuid, name, position, icon, color) VALUES (?, ?, ?, ?, 0)",
+                                arrayOf<Any>(UUID.randomUUID().toString(), name, index, icon),
                             )
                         }
                     }
                 })
-                .addMigrations(migration1to2)
+                .addMigrations(migration1to2, migration2to3)
                 .build()
                 .also { instance = it }
         }

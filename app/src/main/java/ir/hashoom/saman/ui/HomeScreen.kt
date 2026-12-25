@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import ir.hashoom.saman.core.Jalali
 import ir.hashoom.saman.core.Priority
@@ -44,7 +45,7 @@ import ir.hashoom.saman.data.TaskList
 fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: (Long) -> Unit, onPage: (Page) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<TaskList?>(null) }
+    var editing by remember { mutableStateOf<TaskList?>(null) }
     var deleting by remember { mutableStateOf<TaskList?>(null) }
 
     fun open(view: View) = data.tasks.count { view.matches(it) && (view == View.Completed || it.completedAt == null) }
@@ -92,6 +93,7 @@ fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: 
                     Entry("گزارش‌ها", 0, onClick = { onPage(Page.REPORTS) })
                     Entry("اهداف", data.goals.size, onClick = { onPage(Page.GOALS) })
                     Entry("انتقال اطلاعات", 0, onClick = { onPage(Page.TRANSFER) })
+                    Entry("⚙️  تنظیمات", 0, onClick = { onPage(Page.SETTINGS) })
                     Entry("امروز من", open(View.MyDay), onClick = { onView(View.MyDay) })
                     Entry("همه وظایف", open(View.All), onClick = { onView(View.All) })
                     Entry("تکمیل‌شده‌ها", open(View.Completed), onClick = { onView(View.Completed) })
@@ -102,10 +104,10 @@ fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: 
             }
             items(data.lists, key = { "list-${it.id}" }) { list ->
                 var menu by remember { mutableStateOf(false) }
-                Entry(list.name, open(View.ByList(list.id)), onClick = { onView(View.ByList(list.id)) }) {
+                Entry("${list.icon.ifEmpty { "📋" }}  ${list.name}", open(View.ByList(list.id)), color = list.color, onClick = { onView(View.ByList(list.id)) }) {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "گزینه‌های فهرست") }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("تغییر نام") }, { menu = false; renaming = list })
+                        DropdownMenuItem({ Text("ویرایش") }, { menu = false; editing = list })
                         DropdownMenuItem({ Text("حذف فهرست") }, { menu = false; deleting = list })
                     }
                 }
@@ -119,20 +121,22 @@ fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: 
         }
     }
 
-    if (adding) NameDialog("فهرست جدید", "", { adding = false }) { model.addList(it) }
-    renaming?.let { list -> NameDialog("تغییر نام فهرست", list.name, { renaming = null }) { model.renameList(list, it) } }
+    if (adding) ListEditor(null, { adding = false }) { name, icon, color -> model.addList(name, icon, color) }
+    editing?.let { list ->
+        ListEditor(list, { editing = null }) { name, icon, color -> model.updateList(list.copy(name = name, icon = icon, color = color)) }
+    }
     deleting?.let { list ->
         ConfirmDialog("فهرست «${list.name}» حذف شود؟ وظایف آن باقی می‌مانند.", { deleting = null }) { model.deleteList(list) }
     }
 }
 
 @Composable
-private fun Entry(title: String, count: Int, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
+private fun Entry(title: String, count: Int, onClick: () -> Unit, color: Long = 0, trailing: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f))
+        Text(title, Modifier.weight(1f), color = if (color == 0L) Color.Unspecified else Color(color))
         if (count > 0) Text(Jalali.digits("$count"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         trailing()
     }

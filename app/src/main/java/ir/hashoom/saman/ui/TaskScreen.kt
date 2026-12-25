@@ -2,9 +2,13 @@ package ir.hashoom.saman.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,15 +16,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -28,10 +38,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,10 +51,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import ir.hashoom.saman.core.Jalali
 import ir.hashoom.saman.core.Priority
+import ir.hashoom.saman.core.Repeat
+import ir.hashoom.saman.data.Settings
 import ir.hashoom.saman.data.Task
 import java.time.LocalDate
 
@@ -52,11 +71,20 @@ private enum class Filter(val title: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, onOpen: (Long) -> Unit) {
+fun TaskScreen(
+    model: AppViewModel,
+    data: Data,
+    settings: Settings,
+    view: View,
+    focusAdd: Boolean,
+    onBack: () -> Unit,
+    onOpen: (Long) -> Unit,
+) {
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
-    var title by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var showDone by rememberSaveable { mutableStateOf(settings.showCompleted) }
     var pickList by remember { mutableStateOf(false) }
     var pickPriority by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -64,7 +92,7 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
     val inView = data.tasks.filter(view::matches)
     val today = LocalDate.now().toEpochDay()
     val repeated = inView.groupBy { it.title.trim().lowercase() }.filterValues { it.size > 1 }.keys
-    val tasks = inView.filter {
+    val matching = inView.filter {
         val text = search.trim()
         (text.isEmpty() || it.title.contains(text, true) || it.note.contains(text, true) || it.sourceList.contains(text, true)) && when (filter) {
             Filter.ALL -> true
@@ -74,8 +102,13 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
             Filter.DUPLICATE -> it.title.trim().lowercase() in repeated
         }
     }
+    val tasks = if (settings.addToTop) matching else matching.reversed()
     val (done, open) = tasks.partition { it.completedAt != null }
-    val visible = selected intersect tasks.map { it.id }.toSet()
+    val doneShown = showDone || view == View.Completed
+    val shown = if (doneShown) tasks else open
+    // Bulk actions only touch tasks that are on screen.
+    val visible = selected intersect shown.map { it.id }.toSet()
+    val list = (view as? View.ByList)?.let { v -> data.lists.firstOrNull { it.id == v.listId } }
     val heading = when (view) {
         View.All -> "همه وظایف"
         View.MyDay -> "امروز من"
@@ -84,12 +117,18 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
         View.Archived -> "بایگانی"
         View.Inbox -> "واردشده - بررسی‌نشده"
         is View.ByPriority -> view.priority.title
-        is View.ByList -> data.lists.firstOrNull { it.id == view.listId }?.name ?: "فهرست"
+        is View.ByList -> list?.let { "${it.icon} ${it.name}".trim() } ?: "فهرست"
+    }
+    val tint = when {
+        list != null && list.color != 0L -> Color(list.color)
+        view is View.ByPriority -> Color(view.priority.color)
+        else -> MaterialTheme.colorScheme.primary
     }
     val canAdd = view != View.Inbox && view != View.Completed && view != View.Archived && view != View.Delegated
 
     fun toggle(id: Long) { selected = if (id in selected) selected - id else selected + id }
     fun bulk(change: (Task) -> Task) { model.editAll(visible, change); selected = emptySet() }
+    fun delete() { model.delete(visible); selected = emptySet() }
 
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
 
@@ -97,21 +136,21 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(if (visible.isEmpty()) heading else Jalali.digits("${visible.size} انتخاب")) },
+                    title = { Text(if (visible.isEmpty()) heading else Jalali.digits("${visible.size} انتخاب"), color = tint) },
                     navigationIcon = {
                         IconButton({ if (selected.isEmpty()) onBack() else selected = emptySet() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت")
                         }
                     },
+                    actions = {
+                        IconButton({ searching = !searching; search = ""; filter = Filter.ALL }) {
+                            Icon(Icons.Default.Search, "جست‌وجو و فیلتر")
+                        }
+                    },
                 )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (visible.isEmpty()) {
-                        Filter.entries.forEach { FilterChip(filter == it, { filter = it }, { Text(it.title) }) }
-                    } else {
-                        TextButton({ selected = tasks.map { it.id }.toSet() }) { Text("انتخاب همه") }
+                if (visible.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                        TextButton({ selected = shown.map { it.id }.toSet() }) { Text("انتخاب همه") }
                         TextButton({ pickList = true }) { Text("فهرست") }
                         TextButton({ pickPriority = true }) { Text("اولویت") }
                         if (view == View.Inbox) {
@@ -125,48 +164,30 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
                         } else {
                             TextButton({ bulk { it.copy(archivedAt = System.currentTimeMillis()) } }) { Text("بایگانی") }
                         }
-                        TextButton({ confirmDelete = true }) { Text("حذف") }
+                        TextButton({ if (settings.confirmDelete) confirmDelete = true else delete() }) { Text("حذف") }
                     }
                 }
-                OutlinedTextField(
-                    search, { search = it },
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    placeholder = { Text("جست‌وجو در همین صفحه") },
-                    singleLine = true,
-                )
-            }
-        },
-        bottomBar = {
-            if (canAdd) {
-                fun add() {
-                    if (title.isBlank()) return
-                    model.add(
-                        Task(
-                            title = title.trim(),
-                            priority = (view as? View.ByPriority)?.priority ?: Priority.UNPRIORITIZED,
-                            listId = (view as? View.ByList)?.listId,
-                            myDay = if (view == View.MyDay) today else null,
-                        ),
+                if (searching) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Filter.entries.forEach { FilterChip(filter == it, { filter = it }, { Text(it.title) }) }
+                    }
+                    OutlinedTextField(
+                        search, { search = it },
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        placeholder = { Text("جست‌وجو در همین صفحه") },
+                        singleLine = true,
                     )
-                    title = ""
                 }
-                OutlinedTextField(
-                    title, { title = it },
-                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(8.dp),
-                    placeholder = { Text("افزودن وظیفه") },
-                    trailingIcon = { IconButton(::add) { Icon(Icons.Default.Add, "افزودن") } },
-                    singleLine = true,
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                    ),
-                )
             }
         },
+        bottomBar = { if (canAdd) QuickAdd(model, data, settings, view, focusAdd) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 8.dp)) {
             if (tasks.isEmpty()) item { Text("وظیفه‌ای نیست", Modifier.padding(16.dp)) }
-            items(open + done, key = { it.id }) { task ->
+            val row: @Composable (Task) -> Unit = { task ->
                 TaskRow(
                     model, data, task,
                     selected = task.id in visible,
@@ -174,15 +195,98 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
                     onLongClick = { toggle(task.id) },
                 )
             }
+            items(open, key = { it.id }) { row(it) }
+            if (done.isNotEmpty() && view != View.Completed) {
+                item(key = "done-header") {
+                    TextButton({ showDone = !showDone }) {
+                        Text(Jalali.digits("${if (showDone) "▾" else "◂"} تکمیل‌شده ${done.size}"))
+                    }
+                }
+            }
+            if (doneShown) items(done, key = { it.id }) { row(it) }
         }
     }
 
     if (pickList) ListDialog(data.lists, { pickList = false }) { id -> bulk { it.copy(listId = id) } }
     if (pickPriority) PriorityDialog({ pickPriority = false }) { p -> bulk { it.copy(priority = p) } }
     if (confirmDelete) {
-        ConfirmDialog(Jalali.digits("${visible.size} وظیفه برای همیشه حذف شود؟"), { confirmDelete = false }) {
-            model.delete(visible)
-            selected = emptySet()
+        ConfirmDialog(Jalali.digits("${visible.size} وظیفه برای همیشه حذف شود؟"), { confirmDelete = false }) { delete() }
+    }
+}
+
+/** The add box with its options in a row under it. */
+@Composable
+private fun QuickAdd(model: AppViewModel, data: Data, settings: Settings, view: View, focus: Boolean) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var due by rememberSaveable { mutableStateOf<Long?>(null) }
+    var reminder by rememberSaveable { mutableStateOf<Long?>(null) }
+    var repeat by rememberSaveable { mutableStateOf(Repeat.NONE) }
+    var listId by rememberSaveable { mutableStateOf((view as? View.ByList)?.listId) }
+    var priority by rememberSaveable { mutableStateOf((view as? View.ByPriority)?.priority ?: Priority.UNPRIORITIZED) }
+    var myDay by rememberSaveable { mutableStateOf(view == View.MyDay) }
+    var focused by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
+    var reminderDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    val requester = remember { FocusRequester() }
+    val today = LocalDate.now().toEpochDay()
+
+    LaunchedEffect(focus) { if (focus) requester.requestFocus() }
+
+    fun add() {
+        if (title.isBlank()) return
+        model.add(
+            Task(
+                title = title.trim(), priority = priority, listId = listId,
+                // A repeating task needs a day to repeat from.
+                dueDay = due ?: if (repeat != Repeat.NONE) today else null,
+                reminderAt = reminder, repeat = repeat, myDay = if (myDay) today else null,
+            ),
+        )
+        title = ""; due = null; reminder = null; repeat = Repeat.NONE
+    }
+
+    Surface(tonalElevation = 3.dp) {
+        Column(Modifier.navigationBarsPadding().imePadding().padding(8.dp)) {
+            OutlinedTextField(
+                title, { title = it },
+                Modifier.fillMaxWidth().focusRequester(requester).onFocusChanged { focused = it.isFocused },
+                placeholder = { Text("افزودن وظیفه") },
+                trailingIcon = { IconButton(::add) { Icon(Icons.Default.Add, "افزودن") } },
+                singleLine = true,
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            )
+            if (focused || title.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip({ dialog = "due" }, { Text("📅 " + (due?.let(Jalali::format) ?: "سررسید")) })
+                    AssistChip({ dialog = "remind" }, { Text("⏰ " + (reminder?.let(::formatMoment) ?: "یادآور")) })
+                    AssistChip({ dialog = "repeat" }, { Text("🔁 " + if (repeat == Repeat.NONE) "تکرار" else repeat.title) })
+                    AssistChip({ dialog = "priority" }, { Text(priority.title) }, leadingIcon = { Dot(priority) })
+                    AssistChip({ dialog = "list" }, { Text("📋 " + (data.lists.firstOrNull { it.id == listId }?.name ?: "فهرست")) })
+                    FilterChip(myDay, { myDay = !myDay }, { Text("☀️ امروز من") })
+                }
+            }
+        }
+    }
+
+    when (dialog) {
+        "due" -> JalaliDatePicker(due, { dialog = "" }) { due = it }
+        "remind" -> JalaliDatePicker(due, { if (dialog == "remind") dialog = "" }) { reminderDay = it }
+        "repeat" -> PickDialog("تکرار", Repeat.entries, { it.title }, { dialog = "" }, { repeat = it })
+        "priority" -> PriorityDialog({ dialog = "" }) { priority = it }
+        "list" -> ListDialog(data.lists, { dialog = "" }) { listId = it }
+    }
+    reminderDay?.let { day -> ReminderTimeDialog(day, settings.reminderHour, { reminderDay = null }) { reminder = it } }
+}
+
+@Composable
+private fun CircleCheck(checked: Boolean, color: Color, onChange: (Boolean) -> Unit) {
+    Box(Modifier.size(44.dp).clickable { onChange(!checked) }, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(22.dp).background(if (checked) color else Color.Transparent, CircleShape).border(2.dp, color, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) Icon(Icons.Default.Check, "تکمیل‌شده", Modifier.size(16.dp), tint = Color.White)
         }
     }
 }
@@ -191,11 +295,19 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
 @Composable
 fun TaskRow(model: AppViewModel, data: Data, task: Task, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val done = task.completedAt != null
+    val today = LocalDate.now().toEpochDay()
+    val steps = data.steps.filter { it.taskId == task.id }
     val details = listOfNotNull(
-        data.lists.firstOrNull { it.id == task.listId }?.name,
-        task.dueDay?.let(Jalali::format),
-        task.delegatedTo.takeIf { it.isNotBlank() }?.let { "واگذار به $it" },
+        data.lists.firstOrNull { it.id == task.listId }?.let { "${it.icon} ${it.name}".trim() },
+        if (task.myDay == today) "☀️ امروز من" else null,
+        if (steps.isEmpty()) null else Jalali.digits("${steps.count { it.done }} از ${steps.size}"),
+        task.delegatedTo.takeIf { it.isNotBlank() }?.let { "👤 $it" },
+        if (task.reminderAt != null) "⏰" else null,
+        if (task.repeat != Repeat.NONE) "🔁" else null,
+        if (task.note.isNotBlank()) "📝" else null,
+        if (data.attachments.any { it.taskId == task.id }) "📎" else null,
     ).joinToString("  •  ")
+    val overdue = !done && task.dueDay != null && task.dueDay < today
 
     Card(
         Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -208,14 +320,20 @@ fun TaskRow(model: AppViewModel, data: Data, task: Task, selected: Boolean, onCl
             Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(done, { model.setDone(task, it) })
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            CircleCheck(done, Color(task.priority.color)) { model.setDone(task, it) }
+            Column(Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 4.dp)) {
                 Text(task.title, textDecoration = if (done) TextDecoration.LineThrough else null)
                 if (details.isNotEmpty()) {
                     Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                task.dueDay?.let {
+                    Text(
+                        "📅 " + Jalali.format(it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Row(Modifier.padding(horizontal = 8.dp)) { Dot(task.priority) }
         }
     }
 }

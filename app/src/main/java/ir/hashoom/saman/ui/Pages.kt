@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ir.hashoom.saman.core.Jalali
 
-enum class Page { TRANSFER, REPORTS, GOALS }
+enum class Page { TRANSFER, REPORTS, GOALS, SETTINGS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

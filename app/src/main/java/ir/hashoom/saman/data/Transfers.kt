@@ -106,6 +106,7 @@ class Transfers(context: Context) {
             .put("version", 1)
             .put("lists", array(lists.filter { listId == null || it.id == listId }) {
                 put("uuid", it.uuid); put("name", it.name); put("position", it.position)
+                put("icon", it.icon); put("color", it.color)
             })
             .put("tasks", array(tasks) {
                 put("uuid", it.uuid); put("title", it.title); put("note", it.note)
@@ -268,7 +269,12 @@ class Transfers(context: Context) {
             val uuid = item.getString("uuid")
             val name = item.getString("name")
             listIds[uuid] = (lists.firstOrNull { it.uuid == uuid } ?: lists.firstOrNull { it.name == name })?.id
-                ?: dao.insert(TaskList(uuid = uuid, name = name, position = dao.nextPosition()))
+                ?: dao.insert(
+                    TaskList(
+                        uuid = uuid, name = name, position = dao.nextPosition(),
+                        icon = item.optString("icon"), color = item.optLong("color"),
+                    ),
+                )
         }
 
         val goals = dao.allGoals().associate { it.uuid to it.id }.toMutableMap()
