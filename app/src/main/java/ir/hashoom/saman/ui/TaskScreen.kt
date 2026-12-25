@@ -56,6 +56,7 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var title by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
     var pickList by remember { mutableStateOf(false) }
     var pickPriority by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -64,7 +65,8 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
     val today = LocalDate.now().toEpochDay()
     val repeated = inView.groupBy { it.title.trim().lowercase() }.filterValues { it.size > 1 }.keys
     val tasks = inView.filter {
-        when (filter) {
+        val text = search.trim()
+        (text.isEmpty() || it.title.contains(text, true) || it.note.contains(text, true) || it.sourceList.contains(text, true)) && when (filter) {
             Filter.ALL -> true
             Filter.NO_LIST -> it.listId == null
             Filter.NO_PRIORITY -> it.priority == Priority.UNPRIORITIZED
@@ -80,10 +82,11 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
         View.Completed -> "تکمیل‌شده‌ها"
         View.Delegated -> "واگذارشده‌ها"
         View.Archived -> "بایگانی"
+        View.Inbox -> "واردشده - بررسی‌نشده"
         is View.ByPriority -> view.priority.title
         is View.ByList -> data.lists.firstOrNull { it.id == view.listId }?.name ?: "فهرست"
     }
-    val canAdd = view != View.Completed && view != View.Archived && view != View.Delegated
+    val canAdd = view != View.Inbox && view != View.Completed && view != View.Archived && view != View.Delegated
 
     fun toggle(id: Long) { selected = if (id in selected) selected - id else selected + id }
     fun bulk(change: (Task) -> Task) { model.editAll(visible, change); selected = emptySet() }
@@ -111,6 +114,11 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
                         TextButton({ selected = tasks.map { it.id }.toSet() }) { Text("انتخاب همه") }
                         TextButton({ pickList = true }) { Text("فهرست") }
                         TextButton({ pickPriority = true }) { Text("اولویت") }
+                        if (view == View.Inbox) {
+                            TextButton({ model.sortInbox(visible, false) }) { Text("پیشنهاد فهرست") }
+                            TextButton({ model.sortInbox(visible, true) }) { Text("فهرست مبدأ") }
+                            TextButton({ bulk { it.copy(inbox = false) } }) { Text("بررسی شد") }
+                        }
                         TextButton({ bulk { it.copy(completedAt = it.completedAt ?: System.currentTimeMillis()) } }) { Text("تکمیل") }
                         if (view == View.Archived) {
                             TextButton({ bulk { it.copy(archivedAt = null) } }) { Text("بازیابی") }
@@ -120,6 +128,12 @@ fun TaskScreen(model: AppViewModel, data: Data, view: View, onBack: () -> Unit, 
                         TextButton({ confirmDelete = true }) { Text("حذف") }
                     }
                 }
+                OutlinedTextField(
+                    search, { search = it },
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    placeholder = { Text("جست‌وجو در همین صفحه") },
+                    singleLine = true,
+                )
             }
         },
         bottomBar = {

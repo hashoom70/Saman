@@ -59,7 +59,7 @@ fun ConfirmDialog(text: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
 }
 
 @Composable
-private fun <T> PickDialog(
+fun <T> PickDialog(
     title: String,
     options: List<T>,
     label: (T) -> String,

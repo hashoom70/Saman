@@ -11,6 +11,7 @@ sealed interface View {
     data object Completed : View
     data object Delegated : View
     data object Archived : View
+    data object Inbox : View
     data class ByPriority(val priority: Priority) : View
     data class ByList(val listId: Long) : View
 
@@ -20,6 +21,7 @@ sealed interface View {
         Completed -> "done"
         Delegated -> "delegated"
         Archived -> "archived"
+        Inbox -> "inbox"
         is ByPriority -> "p:${priority.name}"
         is ByList -> "l:$listId"
     }
@@ -35,6 +37,7 @@ sealed interface View {
             is ByPriority -> task.priority == this.priority
             is ByList -> task.listId == this.listId
             Archived -> false
+            Inbox -> task.inbox
         }
     }
 
@@ -44,6 +47,7 @@ sealed interface View {
             value == "done" -> Completed
             value == "delegated" -> Delegated
             value == "archived" -> Archived
+            value == "inbox" -> Inbox
             value.startsWith("p:") -> ByPriority(Priority.valueOf(value.drop(2)))
             value.startsWith("l:") -> ByList(value.drop(2).toLong())
             else -> All

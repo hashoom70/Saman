@@ -13,8 +13,10 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import ir.hashoom.saman.core.Priority
+import ir.hashoom.saman.core.Repeat
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -46,6 +48,15 @@ data class Task(
     val archivedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    val sourceList: String = "",
+    val sourceId: String = "",
+    val fingerprint: String = "",
+    val batchId: Long? = null,
+    val inbox: Boolean = false,
+    val important: Boolean = false,
+    val repeat: Repeat = Repeat.NONE,
+    val repeatAnchor: Int = 0,
+    val goalId: Long? = null,
 )
 
 @Entity(
@@ -75,8 +86,105 @@ data class Change(
     val at: Long = System.currentTimeMillis(),
 )
 
+@Entity(tableName = "batches")
+data class Batch(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val added: Int,
+    val skipped: Int,
+    val at: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+    tableName = "attachments",
+    foreignKeys = [ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("taskId")],
+)
+data class Attachment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uuid: String = UUID.randomUUID().toString(),
+    val taskId: Long,
+    val name: String,
+    val mime: String,
+)
+
+enum class GoalType(val title: String) { ROUTINE("روتین"), SKILL("یادگیری"), PROJECT("پروژه") }
+
+/** target: times per week for a routine, total hours for a skill, unused for a project. */
+@Entity(tableName = "goals")
+data class Goal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uuid: String = UUID.randomUUID().toString(),
+    val type: GoalType,
+    val title: String,
+    val target: Int = 0,
+    val startDay: Long,
+    val endDay: Long? = null,
+    val parentId: Long? = null,
+)
+
+@Entity(
+    tableName = "stages",
+    foreignKeys = [ForeignKey(Goal::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("goalId")],
+)
+data class Stage(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val title: String,
+    val weight: Int = 1,
+    val done: Boolean = false,
+)
+
+/** amount: 1 per routine occurrence, minutes for a learning session. */
+@Entity(
+    tableName = "goal_logs",
+    foreignKeys = [ForeignKey(Goal::class, ["id"], ["goalId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("goalId")],
+)
+data class GoalLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val day: Long,
+    val amount: Int,
+)
+
 @Dao
 interface AppDao {
+    @Query("SELECT * FROM changes ORDER BY at, id") fun changes(): Flow<List<Change>>
+    @Query("SELECT * FROM batches ORDER BY at DESC") fun batches(): Flow<List<Batch>>
+    @Query("SELECT * FROM attachments ORDER BY id") fun attachments(): Flow<List<Attachment>>
+    @Query("SELECT * FROM goals ORDER BY id") fun goals(): Flow<List<Goal>>
+    @Query("SELECT * FROM stages ORDER BY id") fun stages(): Flow<List<Stage>>
+    @Query("SELECT * FROM goal_logs ORDER BY day, id") fun goalLogs(): Flow<List<GoalLog>>
+
+    @Query("SELECT * FROM lists ORDER BY position, id") suspend fun allLists(): List<TaskList>
+    @Query("SELECT * FROM tasks ORDER BY id") suspend fun allTasks(): List<Task>
+    @Query("SELECT * FROM steps ORDER BY id") suspend fun allSteps(): List<Step>
+    @Query("SELECT * FROM changes ORDER BY id") suspend fun allChanges(): List<Change>
+    @Query("SELECT * FROM attachments ORDER BY id") suspend fun allAttachments(): List<Attachment>
+    @Query("SELECT * FROM goals ORDER BY id") suspend fun allGoals(): List<Goal>
+    @Query("SELECT * FROM stages ORDER BY id") suspend fun allStages(): List<Stage>
+    @Query("SELECT * FROM goal_logs ORDER BY id") suspend fun allGoalLogs(): List<GoalLog>
+    @Query("SELECT * FROM attachments WHERE taskId = :taskId") suspend fun attachmentsOf(taskId: Long): List<Attachment>
+
+    @Insert suspend fun insert(batch: Batch): Long
+    @Update suspend fun update(batch: Batch)
+    @Query("DELETE FROM batches WHERE id = :id") suspend fun deleteBatch(id: Long)
+    @Query("SELECT id FROM tasks WHERE batchId = :batchId") suspend fun tasksOfBatch(batchId: Long): List<Long>
+
+    @Insert suspend fun insert(attachment: Attachment): Long
+    @Delete suspend fun delete(attachment: Attachment)
+    @Insert suspend fun insert(goal: Goal): Long
+    @Delete suspend fun delete(goal: Goal)
+    @Query("UPDATE tasks SET goalId = NULL WHERE goalId = :goalId") suspend fun unlinkGoal(goalId: Long)
+    @Query("UPDATE goals SET parentId = NULL WHERE parentId = :goalId") suspend fun unlinkChildren(goalId: Long)
+    @Insert suspend fun insert(stage: Stage): Long
+    @Update suspend fun update(stage: Stage)
+    @Delete suspend fun delete(stage: Stage)
+    @Insert suspend fun insert(log: GoalLog): Long
+    @Delete suspend fun delete(log: GoalLog)
+
     @Query("SELECT * FROM lists ORDER BY position, id") fun lists(): Flow<List<TaskList>>
     @Query("SELECT * FROM tasks ORDER BY createdAt DESC, id DESC") fun tasks(): Flow<List<Task>>
     @Query("SELECT * FROM steps ORDER BY id") fun steps(): Flow<List<Step>>
@@ -102,7 +210,42 @@ interface AppDao {
     @Insert suspend fun insert(change: Change)
 }
 
-@Database(entities = [TaskList::class, Task::class, Step::class, Change::class], version = 1, exportSchema = true)
+private val migration1to2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf(
+            "sourceList TEXT NOT NULL DEFAULT ''",
+            "sourceId TEXT NOT NULL DEFAULT ''",
+            "fingerprint TEXT NOT NULL DEFAULT ''",
+            "batchId INTEGER",
+            "inbox INTEGER NOT NULL DEFAULT 0",
+            "important INTEGER NOT NULL DEFAULT 0",
+            "repeat TEXT NOT NULL DEFAULT 'NONE'",
+            "repeatAnchor INTEGER NOT NULL DEFAULT 0",
+            "goalId INTEGER",
+        ).forEach { db.execSQL("ALTER TABLE tasks ADD COLUMN $it") }
+
+        val id = "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL"
+        fun cascade(column: String, table: String) =
+            "FOREIGN KEY(`$column`) REFERENCES `$table`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
+        db.execSQL("CREATE TABLE `batches` ($id, `name` TEXT NOT NULL, `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `at` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE `attachments` ($id, `uuid` TEXT NOT NULL, `taskId` INTEGER NOT NULL, `name` TEXT NOT NULL, `mime` TEXT NOT NULL, ${cascade("taskId", "tasks")})")
+        db.execSQL("CREATE INDEX `index_attachments_taskId` ON `attachments` (`taskId`)")
+        db.execSQL("CREATE TABLE `goals` ($id, `uuid` TEXT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `target` INTEGER NOT NULL, `startDay` INTEGER NOT NULL, `endDay` INTEGER, `parentId` INTEGER)")
+        db.execSQL("CREATE TABLE `stages` ($id, `goalId` INTEGER NOT NULL, `title` TEXT NOT NULL, `weight` INTEGER NOT NULL, `done` INTEGER NOT NULL, ${cascade("goalId", "goals")})")
+        db.execSQL("CREATE INDEX `index_stages_goalId` ON `stages` (`goalId`)")
+        db.execSQL("CREATE TABLE `goal_logs` ($id, `goalId` INTEGER NOT NULL, `day` INTEGER NOT NULL, `amount` INTEGER NOT NULL, ${cascade("goalId", "goals")})")
+        db.execSQL("CREATE INDEX `index_goal_logs_goalId` ON `goal_logs` (`goalId`)")
+    }
+}
+
+@Database(
+    entities = [
+        TaskList::class, Task::class, Step::class, Change::class, Batch::class,
+        Attachment::class, Goal::class, Stage::class, GoalLog::class,
+    ],
+    version = 2,
+    exportSchema = true,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -126,6 +269,7 @@ abstract class AppDatabase : RoomDatabase() {
                         }
                     }
                 })
+                .addMigrations(migration1to2)
                 .build()
                 .also { instance = it }
         }

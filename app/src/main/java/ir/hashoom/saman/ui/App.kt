@@ -29,6 +29,7 @@ fun App(model: AppViewModel = viewModel()) {
             var view by rememberSaveable { mutableStateOf<String?>(null) }
             var taskId by rememberSaveable { mutableLongStateOf(0L) }
             val current = view
+            var page by rememberSaveable { mutableStateOf<Page?>(null) }
             val task = data.tasks.firstOrNull { it.id == taskId }
 
             if (task != null) {
@@ -37,9 +38,18 @@ fun App(model: AppViewModel = viewModel()) {
             } else if (current != null) {
                 BackHandler { view = null }
                 TaskScreen(model, data, View.decode(current), onBack = { view = null }, onOpen = { taskId = it })
+            } else if (page != null) {
+                BackHandler { page = null }
+                val back = { page = null }
+                when (page) {
+                    Page.TRANSFER -> TransferScreen(model, data, back)
+                    Page.REPORTS -> ReportScreen(model, data, back)
+                    else -> GoalsScreen(model, data, back)
+                }
             } else {
-                HomeScreen(model, data, onView = { view = it.encode() }, onOpen = { taskId = it })
+                HomeScreen(model, data, onView = { view = it.encode() }, onOpen = { taskId = it }, onPage = { page = it })
             }
+            Messages(model)
         }
     }
 }

@@ -1,5 +1,14 @@
 package ir.hashoom.saman.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import ir.hashoom.saman.core.Repeat
+import ir.hashoom.saman.data.Files
+import ir.hashoom.saman.data.Goal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,6 +75,12 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit
     var reminderDay by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
     var confirmDelete by remember { mutableStateOf(false) }
     val today = LocalDate.now().toEpochDay()
+    var pickRepeat by remember { mutableStateOf(false) }
+    var pickGoal by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val attach = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.addAttachment(task.id, uri)
+    }
 
     fun edit(change: (Task) -> Task) = model.edit(task.id, change)
 
@@ -139,6 +154,31 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit
                 }
             }
 
+            OutlinedButton({ pickRepeat = true }, Modifier.fillMaxWidth()) { Text("تکرار: ${task.repeat.title}") }
+            if (data.goals.isNotEmpty()) {
+                OutlinedButton({ pickGoal = true }, Modifier.fillMaxWidth()) {
+                    Text("هدف: ${data.goals.firstOrNull { it.id == task.goalId }?.title ?: "ندارد"}")
+                }
+            }
+
+            data.attachments.filter { it.taskId == task.id }.forEach { item ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", Files.of(context, item.uuid))
+                        val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        try {
+                            context.startActivity(open)
+                        } catch (e: ActivityNotFoundException) {
+                            model.message = "برنامه‌ای برای باز کردن این فایل نیست"
+                        }
+                    }, Modifier.weight(1f)) { Text(item.name) }
+                    IconButton({ model.deleteAttachment(item) }) { Icon(Icons.Default.Close, "حذف پیوست") }
+                }
+            }
+            OutlinedButton({ attach.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text("افزودن عکس، فایل یا صوت") }
+            if (task.sourceList.isNotEmpty()) Text("فهرست مبدأ: ${task.sourceList}")
+            if (task.important) Text("در Microsoft To Do مهم علامت خورده بود")
+
             OutlinedTextField(
                 delegate,
                 { value -> delegate = value; edit { it.copy(delegatedTo = value) } },
@@ -167,6 +207,12 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit
         }
     }
 
+    if (pickRepeat) {
+        PickDialog("تکرار", Repeat.entries, { it.title }, { pickRepeat = false }, { r -> edit { it.copy(repeat = r, repeatAnchor = 0) } })
+    }
+    if (pickGoal) {
+        PickDialog("هدف", listOf<Goal?>(null) + data.goals, { it?.title ?: "ندارد" }, { pickGoal = false }, { g -> edit { it.copy(goalId = g?.id) } })
+    }
     if (pickList) ListDialog(data.lists, { pickList = false }) { id -> edit { it.copy(listId = id) } }
     if (pickPriority) PriorityDialog({ pickPriority = false }) { p -> edit { it.copy(priority = p) } }
     if (pickDue) JalaliDatePicker(task.dueDay, { pickDue = false }) { day -> edit { it.copy(dueDay = day) } }

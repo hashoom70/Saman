@@ -1,18 +1,40 @@
 package ir.hashoom.saman.data
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.room.withTransaction
+import ir.hashoom.saman.core.Jalali
+import ir.hashoom.saman.core.Repeat
 import ir.hashoom.saman.reminder.Reminders
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object Files {
+    fun of(context: Context, uuid: String): File =
+        File(File(context.filesDir, "attachments").apply { mkdirs() }, uuid)
+}
 
 /** Every write goes through here so that history and alarms stay consistent with the data. */
 class Repository(context: Context) {
-    private val app = context.applicationContext
+    val app: Context = context.applicationContext
     private val db = AppDatabase.get(app)
     private val dao = db.dao()
 
     val lists = dao.lists()
     val tasks = dao.tasks()
     val steps = dao.steps()
+    val changes = dao.changes()
+    val batches = dao.batches()
+    val attachments = dao.attachments()
+    val goals = dao.goals()
+    val stages = dao.stages()
+    val goalLogs = dao.goalLogs()
 
     suspend fun add(task: Task): Long {
         val id = dao.insert(task)
@@ -22,11 +44,17 @@ class Repository(context: Context) {
 
     /** Applies [change] to the stored version of each task, so concurrent edits are not lost. */
     suspend fun edit(ids: Collection<Long>, change: (Task) -> Task) {
+        val spawned = mutableListOf<Task>()
         val changed = db.withTransaction {
             ids.mapNotNull { id ->
                 val old = dao.task(id) ?: return@mapNotNull null
-                val new = change(old)
+                var new = change(old)
                 if (new == old) return@mapNotNull null
+                if (old.completedAt == null && new.completedAt != null && new.repeat != Repeat.NONE) {
+                    spawned.add(spawnNext(new))
+                    // The series moves to the new task, so completing this one again adds nothing.
+                    new = new.copy(repeat = Repeat.NONE)
+                }
                 val stamped = new.copy(updatedAt = System.currentTimeMillis())
                 dao.update(stamped)
                 if (old.priority != new.priority) {
@@ -38,19 +66,87 @@ class Repository(context: Context) {
                 stamped
             }
         }
-        changed.forEach { Reminders.sync(app, it) }
+        (changed + spawned).forEach { Reminders.sync(app, it) }
+    }
+
+    private suspend fun spawnNext(done: Task): Task {
+        val today = LocalDate.now().toEpochDay()
+        val base = done.dueDay ?: today
+        val anchor = done.repeatAnchor.takeIf { it > 0 } ?: Jalali.fromEpochDay(base).day
+        var due = done.repeat.next(base, anchor)
+        while (due <= today) due = done.repeat.next(due, anchor)
+        val reminder = done.reminderAt?.let {
+            val zone = ZoneId.systemDefault()
+            val time = Instant.ofEpochMilli(it).atZone(zone)
+            time.plusDays(due - base).toInstant().toEpochMilli()
+        }
+        val next = done.copy(
+            id = 0, uuid = UUID.randomUUID().toString(), dueDay = due, reminderAt = reminder,
+            completedAt = null, myDay = null, repeatAnchor = anchor, sourceId = "", fingerprint = "",
+            batchId = null, inbox = false, createdAt = System.currentTimeMillis(),
+        )
+        val id = dao.insert(next)
+        dao.allSteps().filter { it.taskId == done.id }.forEach {
+            dao.insert(Step(taskId = id, title = it.title))
+        }
+        return next.copy(id = id)
     }
 
     suspend fun delete(ids: Collection<Long>) {
+        val files = mutableListOf<Attachment>()
         val removed = db.withTransaction {
-            ids.mapNotNull { id -> dao.task(id)?.also { dao.delete(it) } }
+            ids.mapNotNull { id ->
+                dao.task(id)?.also { files.addAll(dao.attachmentsOf(id)); dao.delete(it) }
+            }
         }
         removed.forEach { Reminders.cancel(app, it.id) }
+        files.forEach { Files.of(app, it.uuid).delete() }
+    }
+
+    suspend fun addAttachment(taskId: Long, uri: Uri) = withContext(Dispatchers.IO) {
+        val resolver = app.contentResolver
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: "file"
+        val item = Attachment(taskId = taskId, name = name, mime = resolver.getType(uri) ?: "application/octet-stream")
+        val file = Files.of(app, item.uuid)
+        try {
+            requireNotNull(resolver.openInputStream(uri)).use { input -> file.outputStream().use(input::copyTo) }
+            dao.insert(item)
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
+
+    suspend fun deleteAttachment(item: Attachment) {
+        dao.delete(item)
+        Files.of(app, item.uuid).delete()
+    }
+
+    suspend fun addGoal(goal: Goal) { dao.insert(goal) }
+    suspend fun deleteGoal(goal: Goal) = db.withTransaction {
+        dao.unlinkGoal(goal.id)
+        dao.unlinkChildren(goal.id)
+        dao.delete(goal)
+    }
+    suspend fun addStage(stage: Stage) { dao.insert(stage) }
+    suspend fun updateStage(stage: Stage) = dao.update(stage)
+    suspend fun deleteStage(stage: Stage) = dao.delete(stage)
+    suspend fun addLog(log: GoalLog) { dao.insert(log) }
+    suspend fun deleteLog(log: GoalLog) = dao.delete(log)
+
+    suspend fun undoImport(batchId: Long) {
+        delete(dao.tasksOfBatch(batchId))
+        dao.deleteBatch(batchId)
     }
 
     suspend fun addList(name: String) {
         dao.insert(TaskList(name = name, position = dao.nextPosition()))
     }
+
+    suspend fun listId(name: String): Long =
+        dao.allLists().firstOrNull { it.name == name }?.id ?: dao.insert(TaskList(name = name, position = dao.nextPosition()))
 
     suspend fun renameList(list: TaskList, name: String) = dao.update(list.copy(name = name))
 

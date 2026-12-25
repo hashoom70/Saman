@@ -41,7 +41,7 @@ import ir.hashoom.saman.data.TaskList
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: (Long) -> Unit) {
+fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: (Long) -> Unit, onPage: (Page) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<TaskList?>(null) }
@@ -87,6 +87,11 @@ fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: 
             }
             item {
                 Column(Modifier.padding(top = 8.dp)) {
+                    val inbox = data.tasks.count { it.inbox && it.archivedAt == null }
+                    if (inbox > 0) Entry("واردشده - بررسی‌نشده", inbox, onClick = { onView(View.Inbox) })
+                    Entry("گزارش‌ها", 0, onClick = { onPage(Page.REPORTS) })
+                    Entry("اهداف", data.goals.size, onClick = { onPage(Page.GOALS) })
+                    Entry("انتقال اطلاعات", 0, onClick = { onPage(Page.TRANSFER) })
                     Entry("امروز من", open(View.MyDay), onClick = { onView(View.MyDay) })
                     Entry("همه وظایف", open(View.All), onClick = { onView(View.All) })
                     Entry("تکمیل‌شده‌ها", open(View.Completed), onClick = { onView(View.Completed) })
