@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.withTransaction
 import ir.hashoom.saman.core.ImportTask
 import ir.hashoom.saman.core.Jalali
+import ir.hashoom.saman.core.Mapping
 import ir.hashoom.saman.core.Parsed
 import ir.hashoom.saman.core.Priority
 import ir.hashoom.saman.core.Repeat
@@ -32,6 +33,9 @@ data class Preview(
     val backup: JSONObject? = null,
     /** Attachment contents of a ZIP backup, by uuid. */
     val files: Map<String, ByteArray> = emptyMap(),
+    /** The decoded file, kept so that it can be read again with other columns. */
+    val text: String = "",
+    val mapping: Mapping = Mapping(),
     val total: Int,
     val lists: Int,
     val completed: Int,
@@ -182,7 +186,7 @@ class Transfers(context: Context) {
             }
             bytes = requireNotNull(json) { "این ZIP پشتیبان سامان نیست" }
         }
-        val text = bytes.toString(Charsets.UTF_8)
+        val text = Transfer.decode(bytes)
         val backup = runCatching { JSONObject(text.removePrefix("\uFEFF")) }.getOrNull()
             ?.takeIf { it.optString("format") == FORMAT }
         val existing = dao.allTasks()
@@ -205,8 +209,19 @@ class Transfers(context: Context) {
                 lists = parsed.tasks.map { it.sourceList }.distinct().size,
                 completed = parsed.tasks.count { it.completedAt != null },
                 duplicates = parsed.tasks.size - fresh(parsed.tasks, existing).size,
+                text = text,
             )
         }
+    }
+
+    suspend fun remap(preview: Preview, mapping: Mapping): Preview = withContext(Dispatchers.IO) {
+        val parsed = Transfer.parse(preview.text, preview.fileName, mapping = mapping)
+        preview.copy(
+            parsed = parsed, mapping = mapping, total = parsed.tasks.size,
+            lists = parsed.tasks.map { it.sourceList }.distinct().size,
+            completed = parsed.tasks.count { it.completedAt != null },
+            duplicates = parsed.tasks.size - fresh(parsed.tasks, dao.allTasks()).size,
+        )
     }
 
     /**

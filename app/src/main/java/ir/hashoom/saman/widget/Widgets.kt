@@ -200,7 +200,7 @@ class TasksWidgetService : RemoteViewsService() {
                 val lists = dao.allLists()
                 dao.allTasks()
                     .filter { view.matches(it, lists) && it.completedAt == null }
-                    .sortedByDescending { it.createdAt }
+                    .sortedWith(compareByDescending<Task> { it.important }.thenByDescending { it.createdAt })
                     .take(50)
             }
         }

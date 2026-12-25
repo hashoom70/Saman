@@ -2,6 +2,7 @@ package ir.hashoom.saman
 
 import ir.hashoom.saman.core.Edit
 import ir.hashoom.saman.core.Jalali
+import ir.hashoom.saman.core.Mapping
 import ir.hashoom.saman.core.Period
 import ir.hashoom.saman.core.Priority
 import ir.hashoom.saman.core.Repeat
@@ -31,10 +32,36 @@ class TransferTest {
         assertEquals(300, parsed.tasks.map { it.fingerprint }.distinct().size)
     }
 
-    @Test fun badRowsAreReportedNotDropped() {
-        val parsed = Transfer.parse("Title,Due Date\n,2026-01-01\nx,nonsense\ny,1405/10/04", "a.csv", zone)
-        assertEquals(2, parsed.errors.size)
-        assertEquals(Jalali.toEpochDay(1405, 10, 4), parsed.tasks.single().dueDay)
+    @Test fun rowsWithoutTitleOrValidDateAreKept() {
+        val parsed = Transfer.parse("Title,Notes,Due Date\n,خرید نان و شیر 🥛,2026-01-01\n,,2026-01-02\nx,,nonsense\n,,2026-01-03", "a.csv", zone)
+        assertEquals(emptyList<String>(), parsed.errors)
+        assertEquals(listOf("خرید نان و شیر 🥛", "وظیفه بدون عنوان ۱", "x", "وظیفه بدون عنوان ۲"), parsed.tasks.map { it.title })
+        assertNull(parsed.tasks[2].dueDay)
+        assertEquals("تاریخ در فایل: nonsense", parsed.tasks[2].note)
+    }
+
+    @Test fun detectsPersianAndAlternativeHeaders() {
+        for (header in listOf("Title", "Subject", "Name", "Task", "عنوان", "نام وظیفه", "Task_Name")) {
+            assertEquals(header, "الف", Transfer.parse("$header,x\nالف,1", "a.csv", zone).tasks.single().title)
+        }
+        val tabbed = Transfer.parse("عنوان\tتوضیحات\tوضعیت\nالف\tب\tانجام شده", "a.csv", zone).tasks.single()
+        assertEquals("ب", tabbed.note)
+        assertNotNull(tabbed.completedAt)
+    }
+
+    @Test fun manualColumnsOverrideDetection() {
+        val csv = "Title,کار من,زمان,حالت\nx,y,1405/10/04,done"
+        val task = Transfer.parse(csv, "a.csv", zone, Mapping(title = 1, note = Mapping.NONE, due = 2, status = 3)).tasks.single()
+        assertEquals("y", task.title)
+        assertEquals(Jalali.toEpochDay(1405, 10, 4), task.dueDay)
+        assertNotNull(task.completedAt)
+    }
+
+    @Test fun decodesBomAndWindowsPersian() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "Title\nسلام 😀".toByteArray()
+        assertEquals("سلام 😀", Transfer.parse(Transfer.decode(bom), "a.csv", zone).tasks.single().title)
+        val legacy = "Title\nسلام".toByteArray(charset("windows-1256"))
+        assertEquals("سلام", Transfer.parse(Transfer.decode(legacy), "a.csv", zone).tasks.single().title)
     }
 
     @Test fun graphShapedJson() {

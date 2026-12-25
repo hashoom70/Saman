@@ -16,6 +16,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +89,7 @@ fun ReportScreen(model: AppViewModel, data: Data, onBack: () -> Unit) {
             Text(period.title)
             TextButton({ day = period.end + 1 }) { Text("بعد") }
         }
+        FocusCharts(data, period, ::name)
         current.rows.forEachIndexed { index, row ->
             val total = row.total
             Card(Modifier.fillMaxWidth()) {
@@ -103,5 +110,60 @@ fun ReportScreen(model: AppViewModel, data: Data, onBack: () -> Unit) {
         }
         Text(Jalali.digits("بدون تاریخ (در درصدها حساب نمی‌شود): ${current.undatedOpen} باز، ${current.undatedCompleted} تکمیل در این دوره"))
         OutlinedButton({ save.launch("saman-report.csv") }, Modifier.fillMaxWidth()) { Text("خروجی CSV گزارش") }
+    }
+}
+
+/** Where the effort went: completed tasks by list for the period, and by month for half a year. */
+@Composable
+private fun FocusCharts(data: Data, period: Period, name: (Long?) -> String) {
+    val zone = ZoneId.systemDefault()
+    val finished = data.tasks.mapNotNull { task ->
+        task.completedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() to task.listId }
+    }
+    fun byList(range: Period) = finished.filter { it.first in range }
+        .groupingBy { it.second }.eachCount().entries.sortedByDescending { it.value }
+
+    @Composable
+    fun bar(label: String, value: Int, max: Int, color: Color) {
+        Column {
+            Text(Jalali.digits("$label  ($value)"), style = MaterialTheme.typography.bodySmall)
+            Box(Modifier.fillMaxWidth().height(14.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(7.dp))) {
+                if (value > 0) {
+                    Box(Modifier.fillMaxWidth(value.toFloat() / max).height(14.dp).background(color, RoundedCornerShape(7.dp)))
+                }
+            }
+        }
+    }
+
+    fun colorOf(id: Long?, index: Int) =
+        data.lists.firstOrNull { it.id == id }?.color?.takeIf { it != 0L }?.let { Color(it) }
+            ?: Color(palette[index % palette.size])
+
+    val counts = byList(period)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("تمرکز این دوره", style = MaterialTheme.typography.titleMedium)
+            if (counts.isEmpty()) Text("در این دوره کاری تکمیل نشده است")
+            else {
+                val total = counts.sumOf { it.value }
+                Text(Jalali.digits("بیشترین تمرکز: ${name(counts.first().key)} (${counts.first().value * 100 / total}٪ کارهای انجام‌شده)"))
+                counts.forEachIndexed { index, entry -> bar(name(entry.key), entry.value, counts.first().value, colorOf(entry.key, index)) }
+            }
+        }
+    }
+    val months = generateSequence(Period.of(Period.Kind.MONTH, period.end)) { Period.of(Period.Kind.MONTH, it.start - 1) }
+        .take(6).toList()
+    val max = months.maxOf { month -> finished.count { it.first in month } }
+    if (max > 0) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("شش ماه اخیر", style = MaterialTheme.typography.titleMedium)
+                months.forEachIndexed { index, month ->
+                    val top = byList(month).firstOrNull()
+                    val label = month.title + (top?.let { " — ${name(it.key)}" } ?: "")
+                    bar(label, finished.count { it.first in month }, max, Color(palette[index % palette.size]))
+                }
+            }
+        }
     }
 }

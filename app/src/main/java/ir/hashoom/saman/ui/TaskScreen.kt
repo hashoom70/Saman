@@ -130,7 +130,8 @@ fun TaskScreen(
         "priority" -> base.sortedBy { it.priority.ordinal }
         "myday" -> base.sortedByDescending { it.myDay == today }
         else -> base
-    }
+    }.sortedByDescending { it.important }
+    var moving by rememberSaveable { mutableStateOf(false) }
     val (done, open) = tasks.partition { it.completedAt != null }
     val doneShown = showDone || view == View.Completed
     val shown = if (doneShown) tasks else open
@@ -156,15 +157,15 @@ fun TaskScreen(
     fun bulk(change: (Task) -> Task) { model.editAll(visible, change); selected = emptySet() }
     fun delete() { model.delete(visible); selected = emptySet() }
 
-    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    BackHandler(enabled = selected.isNotEmpty() || moving) { selected = emptySet(); moving = false }
 
     Scaffold(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(if (visible.isEmpty()) heading else Jalali.digits("${visible.size} انتخاب"), color = tint) },
+                    title = { Text(if (visible.isEmpty()) { if (moving) "وظیفه‌ها را انتخاب کنید" else heading } else Jalali.digits("${visible.size} انتخاب"), color = tint) },
                     navigationIcon = {
-                        IconButton({ if (selected.isEmpty()) onBack() else selected = emptySet() }) {
+                        IconButton({ if (selected.isEmpty() && !moving) onBack() else { selected = emptySet(); moving = false } }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت")
                         }
                     },
@@ -180,6 +181,7 @@ fun TaskScreen(
                             if (list != null) entry("✏️ تغییر نام، آیکون و رنگ") { editList = true }
                             if (list != null && list.parentId == null) entry("📁 افزودن زیرگروه") { addGroup = true }
                             entry("↕️ مرتب‌سازی بر اساس") { sorting = true }
+                            entry("📂 انتقال وظیفه‌ها") { moving = true }
                             entry("☑️ انتخاب همه") { selected = shown.map { it.id }.toSet() }
                             entry(if (showDone) "🙈 پنهان کردن تکمیل‌شده‌ها" else "👁 نمایش تکمیل‌شده‌ها") { showDone = !showDone }
                             entry("📤 ارسال رونوشت") { shareText(context, heading, open) }
@@ -197,7 +199,7 @@ fun TaskScreen(
                 if (visible.isNotEmpty()) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                         TextButton({ selected = shown.map { it.id }.toSet() }) { Text("انتخاب همه") }
-                        TextButton({ pickList = true }) { Text("فهرست") }
+                        TextButton({ pickList = true }) { Text("📂 انتقال") }
                         TextButton({ pickPriority = true }) { Text("اولویت") }
                         if (view == View.Inbox) {
                             TextButton({ model.sortInbox(visible, false) }) { Text("پیشنهاد فهرست") }
@@ -237,7 +239,7 @@ fun TaskScreen(
                 TaskRow(
                     model, data, task,
                     selected = task.id in visible,
-                    onClick = { if (visible.isEmpty()) onOpen(task.id) else toggle(task.id) },
+                    onClick = { if (visible.isEmpty() && !moving) onOpen(task.id) else toggle(task.id) },
                     onLongClick = { toggle(task.id) },
                 )
             }
@@ -295,7 +297,7 @@ fun TaskScreen(
             model.delete(done.map { it.id }.toSet())
         }
     }
-    if (pickList) ListDialog(data.lists, { pickList = false }) { id -> bulk { it.copy(listId = id) } }
+    if (pickList) ListDialog(data.lists, { pickList = false }) { id -> bulk { it.copy(listId = id) }; moving = false }
     if (pickPriority) PriorityDialog({ pickPriority = false }) { p -> bulk { it.copy(priority = p) } }
     if (confirmDelete) {
         ConfirmDialog(Jalali.digits("${visible.size} وظیفه برای همیشه حذف شود؟"), { confirmDelete = false }) { delete() }

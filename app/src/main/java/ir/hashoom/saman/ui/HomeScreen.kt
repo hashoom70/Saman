@@ -15,12 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -70,16 +67,20 @@ fun HomeScreen(
         topBar = {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text("سامان", Modifier.weight(1f).padding(top = 12.dp), style = MaterialTheme.typography.headlineSmall)
-                Column {
-                    Row {
-                        IconButton({ searching = !searching; query = "" }) { Icon(Icons.Default.Search, "جست‌وجو") }
-                        IconButton({ onPage(Page.SETTINGS) }) { Icon(Icons.Default.Settings, "تنظیمات") }
-                    }
-                    Row {
-                        if (shown("goals")) IconButton({ onPage(Page.GOALS) }) { Text("🎯") }
-                        IconButton({ onPage(Page.REPORTS) }) { Text("📊") }
+                @Composable
+                fun action(icon: String, label: String, onClick: () -> Unit) {
+                    Column(
+                        Modifier.clickable(onClick = onClick).padding(horizontal = 7.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(icon, style = MaterialTheme.typography.titleLarge)
+                        Text(label, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                action("🔍", "جست‌وجو") { searching = !searching; query = "" }
+                action("📊", "گزارش") { onPage(Page.REPORTS) }
+                if (shown("goals")) action("🎯", "اهداف") { onPage(Page.GOALS) }
+                action("⚙️", "تنظیمات") { onPage(Page.SETTINGS) }
             }
         },
         bottomBar = {

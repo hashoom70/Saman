@@ -128,7 +128,7 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, defaultHour: Int, 
                 Text("  اولویت: ${task.priority.title}")
             }
             OutlinedButton({ pickList = true }, Modifier.fillMaxWidth()) {
-                Text("فهرست: ${data.lists.firstOrNull { it.id == task.listId }?.let { listLabel(it, data.lists) } ?: "بدون فهرست"}")
+                Text("📂 انتقال به پوشه: ${data.lists.firstOrNull { it.id == task.listId }?.let { listLabel(it, data.lists) } ?: "بدون فهرست"}")
             }
             OutlinedButton(
                 { edit { it.copy(myDay = if (it.myDay == today) null else today) } },

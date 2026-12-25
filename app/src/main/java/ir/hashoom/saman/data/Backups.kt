@@ -32,7 +32,7 @@ object Backups {
     }
 
     fun schedule(context: Context) {
-        if (target(context) == null) return
+        if (target(context) == null && !Drive.connected(context)) return
         val request = OneTimeWorkRequestBuilder<BackupWorker>().setInitialDelay(10, TimeUnit.SECONDS).build()
         WorkManager.getInstance(context).enqueueUniqueWork("backup", ExistingWorkPolicy.REPLACE, request)
     }
@@ -42,13 +42,21 @@ object Backups {
 
 class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        val uri = Backups.target(applicationContext) ?: return Result.success()
+        val uri = Backups.target(applicationContext)
         // An empty database must not replace a good backup.
         if (AppDatabase.get(applicationContext).dao().allTasks().isEmpty()) return Result.success()
         return try {
-            Transfers(applicationContext).export(uri, ExportFormat.ZIP)
-            Backups.done(applicationContext)
+            if (uri != null) {
+                Transfers(applicationContext).export(uri, ExportFormat.ZIP)
+                Backups.done(applicationContext)
+            }
+            if (Drive.connected(applicationContext)) {
+                // No screen can be shown here: if approval is needed again, the next manual save asks.
+                Drive.silentToken(applicationContext)?.let { Drive.upload(applicationContext, it) }
+            }
             Result.success()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            Result.failure()
         } catch (e: SecurityException) {
             Result.failure()
         } catch (e: java.io.IOException) {

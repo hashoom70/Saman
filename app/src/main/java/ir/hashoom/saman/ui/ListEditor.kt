@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -30,10 +32,13 @@ import ir.hashoom.saman.data.TaskList
 
 val palette = listOf(0xFF3F51B5, 0xFF2564CF, 0xFF00796B, 0xFF498205, 0xFFCA5010, 0xFFD13438, 0xFFC239B3, 0xFF69797E)
 
-private val icons = listOf(
-    "📋", "🛒", "🤝", "🌐", "📚", "🔁", "💡", "🚀", "🏠", "💼", "💰", "❤️",
-    "🏃", "🍎", "✈️", "🎯", "🎨", "🎵", "🔧", "📞", "🎓", "⭐", "🚗", "🎁",
-)
+private val icons = (
+    "📋 📝 ✅ 📌 📎 🗂 📁 📅 ⏰ 🔔 ⭐ 🎯 🚀 💡 🔥 ⚡ " +
+        "🛒 🛍 🎁 💰 💳 🏦 🧾 📦 🏠 🛋 🧹 🧺 🍳 🍎 🥗 ☕ " +
+        "💼 🏢 💻 📱 🖨 🌐 📧 📞 🤝 👥 👨‍👩‍👧 🧑‍💻 📊 📈 ⚙️ 🔧 " +
+        "📚 🎓 ✏️ 📖 🧠 🔬 🗣 🌱 🏃 🏋️ 🚴 🧘 ⚽ 💊 🩺 ❤️ " +
+        "✈️ 🚗 🚌 🏖 🗺 ⛰ 🎨 🎵 🎬 📷 🎮 🐾 🌸 🕌 🙏 🔁"
+    ).split(" ")
 
 @Composable
 fun ColorRow(selected: Long, colors: List<Long>, onPick: (Long) -> Unit) {
@@ -60,7 +65,7 @@ fun ListEditor(list: TaskList?, onDismiss: () -> Unit, onSave: (String, String, 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("نام") }, singleLine = true)
-                icons.chunked(6).forEach { row ->
+                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) { icons.chunked(6).forEach { row ->
                     Row {
                         row.forEach { item ->
                             val back = if (item == icon) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
@@ -70,7 +75,7 @@ fun ListEditor(list: TaskList?, onDismiss: () -> Unit, onSave: (String, String, 
                             ) { Text(item) }
                         }
                     }
-                }
+                } }
                 ColorRow(color, palette) { color = it }
             }
         },

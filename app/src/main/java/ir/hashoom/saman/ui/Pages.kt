@@ -47,23 +47,6 @@ fun PageFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScop
 /** Import preview and result messages, shown above any screen. */
 @Composable
 fun Messages(model: AppViewModel) {
-    model.preview?.let { p ->
-        AlertDialog(
-            onDismissRequest = { model.preview = null },
-            title = { Text(if (p.backup != null) "بازیابی پشتیبان" else "پیش‌نمایش ورود") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(p.fileName)
-                    Text(Jalali.digits("وظایف: ${p.total}\nفهرست‌ها: ${p.lists}\nتکمیل‌شده: ${p.completed}\nتکراری (وارد نمی‌شود): ${p.duplicates}\nخطا: ${p.parsed.errors.size}"))
-                    p.parsed.errors.take(20).forEach { Text(Jalali.digits(it)) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = p.total > p.duplicates || p.backup != null, onClick = model::confirmImport) { Text("وارد کن") }
-            },
-            dismissButton = { TextButton({ model.preview = null }) { Text("انصراف") } },
-        )
-    }
     model.message?.let {
         AlertDialog(
             onDismissRequest = { model.message = null },

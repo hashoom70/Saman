@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ir.hashoom.saman.core.Jalali
+import ir.hashoom.saman.core.Mapping
 import ir.hashoom.saman.core.Transfer
 import ir.hashoom.saman.data.Attachment
 import ir.hashoom.saman.data.Batch
@@ -107,6 +108,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun readPreview(uri: Uri) = transfer { preview = transfers.preview(uri) }
+
+    fun remap(mapping: Mapping) {
+        val current = preview ?: return
+        transfer { preview = transfers.remap(current, mapping) }
+    }
 
     fun confirmImport() {
         val current = preview ?: return

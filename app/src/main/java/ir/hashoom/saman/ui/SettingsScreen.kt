@@ -55,13 +55,15 @@ fun SettingsScreen(model: AppViewModel, settings: Settings, onBack: () -> Unit, 
     PageFrame("تنظیمات", onBack) {
         OutlinedButton(onTransfer, Modifier.fillMaxWidth()) { Text("📥  انتقال اطلاعات (ورود و خروجی)") }
 
-        Text("پشتیبان خودکار (Google Drive)", style = MaterialTheme.typography.titleMedium)
+        DriveSection(model)
+
+        Text("پشتیبان خودکار در یک فایل", style = MaterialTheme.typography.titleMedium)
         Text(
-            if (autoName == null) "یک بار فایل را در Drive بسازید؛ پس از هر بار خروج از برنامه به‌روز می‌شود. این همگام‌سازی دوطرفه نیست."
+            if (autoName == null) "یک بار فایل را بسازید (در گوشی یا برنامه Drive)؛ پس از هر خروج از برنامه به‌روز می‌شود."
             else "فعال است. " + (Backups.lastRun(context)?.let { "آخرین ذخیره: " + formatMoment(it) } ?: "هنوز ذخیره نشده"),
         )
         OutlinedButton({ pickBackup.launch("saman-auto-backup.zip") }, Modifier.fillMaxWidth()) {
-            Text(if (autoName == null) "ساخت فایل پشتیبان در Drive" else "تغییر فایل پشتیبان")
+            Text(if (autoName == null) "ساخت فایل پشتیبان" else "تغییر فایل پشتیبان")
         }
         if (autoName != null) {
             TextButton({ Backups.choose(context, null); autoName = null }) { Text("خاموش کردن پشتیبان خودکار") }

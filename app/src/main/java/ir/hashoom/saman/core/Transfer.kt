@@ -29,14 +29,40 @@ data class ImportTask(
             .joinToString("\u001F").lowercase()
 }
 
-data class Parsed(val tasks: List<ImportTask>, val errors: List<String>)
+/** errors: rows that could not be imported. warnings: rows imported with something adjusted. */
+data class Parsed(
+    val tasks: List<ImportTask>,
+    val errors: List<String>,
+    val warnings: List<String> = emptyList(),
+    /** Column names of a CSV file, empty for other formats. */
+    val headers: List<String> = emptyList(),
+)
+
+/** Columns chosen by the user: null is automatic, NONE ignores the field. */
+data class Mapping(val title: Int? = null, val note: Int? = null, val due: Int? = null, val status: Int? = null) {
+    companion object {
+        const val NONE = -1
+    }
+}
 
 /** Adapters for CSV (including Outlook task exports) and JSON (generic or Microsoft Graph shaped). */
 object Transfer {
-    fun parse(text: String, fileName: String, zone: ZoneId = ZoneId.systemDefault()): Parsed {
+    /** UTF-8 with or without BOM; older Persian Windows exports fall back to windows-1256. */
+    fun decode(bytes: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+    } catch (e: java.nio.charset.CharacterCodingException) {
+        String(bytes, java.nio.charset.Charset.forName("windows-1256"))
+    }
+
+    fun parse(
+        text: String,
+        fileName: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+        mapping: Mapping = Mapping(),
+    ): Parsed {
         val body = text.removePrefix("\uFEFF").trim()
         return if (body.startsWith("{") || body.startsWith("[")) json(body, zone)
-        else csv(body, fileName.substringBeforeLast('.'), zone)
+        else csv(body, fileName.substringBeforeLast('.'), zone, mapping)
     }
 
     fun csvRows(text: String): List<List<String>> {
@@ -45,7 +71,7 @@ object Transfer {
         val cell = StringBuilder()
         var quoted = false
         val header = text.lineSequence().firstOrNull().orEmpty()
-        val separator = if (header.count { it == ';' } > header.count { it == ',' }) ';' else ','
+        val separator = listOf(',', ';', '\t').maxBy { candidate -> header.count { it == candidate } }
         var i = 0
         fun endRow() {
             row.add(cell.toString()); cell.clear()
@@ -82,58 +108,92 @@ object Transfer {
         if (value.length > 1 && value[0] == '\'' && value[1] in "=+-@\t\r'") value.drop(1) else value
 
     private val headers = mapOf(
-        "title" to listOf("title", "subject", "task", "name", "عنوان"),
-        "note" to listOf("note", "notes", "body", "description", "یادداشت", "توضیحات"),
-        "list" to listOf("list", "list name", "folder", "category", "categories", "فهرست"),
-        "due" to listOf("due", "due date", "duedate", "سررسید"),
-        "completed" to listOf("completed", "complete", "completed date", "date completed", "completedat"),
+        "title" to listOf("title", "subject", "name", "task", "task name", "task title", "task subject", "عنوان", "نام وظیفه", "نام", "وظیفه", "عنوان وظیفه"),
+        "note" to listOf("note", "notes", "body", "description", "content", "یادداشت", "توضیحات", "متن", "متن وظیفه", "شرح"),
+        "list" to listOf("list", "list name", "folder", "folder name", "category", "categories", "فهرست", "دسته", "پوشه"),
+        "due" to listOf("due", "due date", "duedate", "due date time", "date", "سررسید", "تاریخ", "تاریخ سررسید"),
+        "completed" to listOf("completed", "complete", "completed date", "date completed", "completedat", "is completed"),
         "status" to listOf("status", "وضعیت"),
-        "important" to listOf("importance", "important"),
+        "important" to listOf("importance", "important", "starred", "ستاره", "مهم"),
         "priority" to listOf("matrix", "eisenhower"),
         "delegated" to listOf("delegatedto", "delegated to", "assigned to"),
         "id" to listOf("id", "sourceid", "task id"),
-        "created" to listOf("created", "createdat", "created date"),
+        "created" to listOf("created", "createdat", "created date", "created date time"),
     )
 
-    private fun csv(text: String, defaultList: String, zone: ZoneId): Parsed {
+    private fun normalize(name: String) =
+        name.trim().lowercase().replace('_', ' ').replace('ي', 'ی').replace('ك', 'ک').replace("\u200c", " ").replace(Regex("\\s+"), " ")
+
+    private val doneWords = listOf("completed", "complete", "done", "true", "yes", "1", "تکمیل‌شده", "تکمیل شده", "انجام شده", "انجام‌شده", "بله")
+
+    /** A short title from the first line of a longer text, cut at a word boundary. */
+    fun titleFrom(text: String): String {
+        val line = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        if (line.length <= 60) return line
+        var head = line.take(60)
+        head = head.substringBeforeLast(' ', head)
+        if (head.isNotEmpty() && head.last().isHighSurrogate()) head = head.dropLast(1)
+        return "$head…"
+    }
+
+    private fun csv(text: String, defaultList: String, zone: ZoneId, mapping: Mapping): Parsed {
         val rows = csvRows(text)
         if (rows.isEmpty()) return Parsed(emptyList(), listOf("فایل خالی است"))
-        val names = rows[0].map { it.trim().lowercase() }
-        val columns = headers.mapValues { (_, options) -> names.indexOfFirst { it in options } }
-        if (columns.getValue("title") < 0) return Parsed(emptyList(), listOf("ستون عنوان (Title یا Subject) پیدا نشد"))
+        val names = rows[0].map(::normalize)
+        val columns = headers.mapValues { (_, options) ->
+            options.firstNotNullOfOrNull { option -> names.indexOf(normalize(option)).takeIf { it >= 0 } } ?: Mapping.NONE
+        }.toMutableMap()
+        mapping.title?.let { columns["title"] = it }
+        mapping.note?.let { columns["note"] = it }
+        mapping.due?.let { columns["due"] = it }
+        mapping.status?.let {
+            columns["status"] = it
+            columns["completed"] = Mapping.NONE
+        }
         val tasks = mutableListOf<ImportTask>()
         val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        var untitled = 0
         rows.drop(1).forEachIndexed { index, row ->
             fun cell(key: String) = unguard(row.getOrNull(columns.getValue(key))?.trim().orEmpty())
-            try {
-                require(cell("title").isNotBlank()) { "عنوان خالی است" }
-                val completed = cell("completed")
-                val finished = cell("status").lowercase() in listOf("completed", "done", "تکمیل‌شده") ||
-                    completed.lowercase() in listOf("true", "yes", "1", "completed") ||
-                    day(completed, zone) != null
-                val completedAt = if (!finished) null else millis(completed, zone) ?: day(completed, zone)?.let { noon(it, zone) }
-                    ?: day(cell("due"), zone)?.let { noon(it, zone) } ?: System.currentTimeMillis()
-                val due = cell("due")
-                require(due.isEmpty() || due.lowercase() == "none" || day(due, zone) != null) { "تاریخ نامعتبر: $due" }
-                tasks.add(
-                    ImportTask(
-                        title = cell("title"),
-                        note = cell("note"),
-                        sourceList = cell("list").ifEmpty { defaultList },
-                        sourceId = cell("id"),
-                        dueDay = day(due, zone),
-                        completedAt = completedAt,
-                        createdAt = millis(cell("created"), zone),
-                        important = cell("important").lowercase() in listOf("high", "true", "yes", "1"),
-                        priority = priority(cell("priority")),
-                        delegatedTo = cell("delegated"),
-                    ),
-                )
-            } catch (e: IllegalArgumentException) {
-                errors.add("سطر ${index + 2}: ${e.message}")
+            val line = index + 2
+            var note = cell("note")
+            var title = cell("title")
+            if (title.isEmpty()) {
+                title = titleFrom(note)
+                if (title.isEmpty()) title = Jalali.digits("وظیفه بدون عنوان ${++untitled}")
+                warnings.add("سطر $line: عنوان ساخته شد")
             }
+            val dueText = cell("due")
+            val due = day(dueText, zone)
+            if (due == null && dueText.isNotEmpty() && dueText.lowercase() != "none") {
+                // The value is kept in the note so that nothing from the file is lost.
+                note = listOf(note, "تاریخ در فایل: $dueText").filter { it.isNotEmpty() }.joinToString("\n")
+                warnings.add("سطر $line: تاریخ خوانده نشد و در یادداشت ماند")
+            }
+            val completed = cell("completed")
+            val status = cell("status")
+            val finished = status.lowercase() in doneWords || completed.lowercase() in doneWords ||
+                day(completed, zone) != null || day(status, zone) != null
+            val completedAt = if (!finished) null else millis(completed, zone)
+                ?: (day(completed, zone) ?: day(status, zone) ?: due)?.let { noon(it, zone) }
+                ?: System.currentTimeMillis()
+            tasks.add(
+                ImportTask(
+                    title = title,
+                    note = note,
+                    sourceList = cell("list").ifEmpty { defaultList },
+                    sourceId = cell("id"),
+                    dueDay = due,
+                    completedAt = completedAt,
+                    createdAt = millis(cell("created"), zone),
+                    important = cell("important").lowercase() in listOf("high", "true", "yes", "1", "بله"),
+                    priority = priority(cell("priority")),
+                    delegatedTo = cell("delegated"),
+                ),
+            )
         }
-        return Parsed(tasks, errors)
+        return Parsed(tasks, errors, warnings, rows[0].map { it.trim() })
     }
 
     private fun priority(value: String) =
@@ -181,9 +241,13 @@ object Transfer {
         fun read(array: JSONArray, listName: String) {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i)
-                val title = item?.let { it.optString("title").ifBlank { it.optString("subject") } }.orEmpty().trim()
-                if (item == null || title.isEmpty()) {
-                    errors.add("مورد ${i + 1} از «$listName»: عنوان ندارد")
+                var title = item?.let { it.optString("title").ifBlank { it.optString("subject") } }.orEmpty().trim()
+                if (item != null && title.isEmpty()) {
+                    val content = item.optJSONObject("body")?.optString("content") ?: item.optString("note")
+                    title = titleFrom(content).ifEmpty { Jalali.digits("وظیفه بدون عنوان ${tasks.size + 1}") }
+                }
+                if (item == null) {
+                    errors.add("مورد ${i + 1} از «$listName»: قابل خواندن نیست")
                     continue
                 }
                 val body = item.opt("body")

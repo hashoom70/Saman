@@ -66,7 +66,10 @@ fun App(request: LaunchRequest?, onHandled: () -> Unit, model: AppViewModel = vi
             val current = view
             val task = data.tasks.firstOrNull { it.id == taskId }
 
-            if (task != null) {
+            if (model.preview != null) {
+                BackHandler { model.preview = null }
+                ImportScreen(model)
+            } else if (task != null) {
                 BackHandler { taskId = 0 }
                 DetailScreen(model, data, task, settings.reminderHour, onBack = { taskId = 0 })
             } else if (current != null) {
