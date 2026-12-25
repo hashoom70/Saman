@@ -164,7 +164,7 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, onBack: () -> Unit
             data.attachments.filter { it.taskId == task.id }.forEach { item ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton({
-                        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", Files.of(context, item.uuid))
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", Files.of(context, item.uuid), item.name)
                         val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         try {
                             context.startActivity(open)
