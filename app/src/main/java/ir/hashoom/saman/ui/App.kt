@@ -51,6 +51,7 @@ fun App(request: LaunchRequest?, onHandled: () -> Unit, model: AppViewModel = vi
             val data by model.data.collectAsStateWithLifecycle()
             var view by rememberSaveable { mutableStateOf<String?>(null) }
             var taskId by rememberSaveable { mutableLongStateOf(0L) }
+            var page by rememberSaveable { mutableStateOf<Page?>(null) }
             var focusAdd by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(request) {
                 if (request != null) {
@@ -62,7 +63,6 @@ fun App(request: LaunchRequest?, onHandled: () -> Unit, model: AppViewModel = vi
                 }
             }
             val current = view
-            var page by rememberSaveable { mutableStateOf<Page?>(null) }
             val task = data.tasks.firstOrNull { it.id == taskId }
 
             if (task != null) {
