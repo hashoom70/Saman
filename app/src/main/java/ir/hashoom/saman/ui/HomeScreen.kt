@@ -87,11 +87,11 @@ fun HomeScreen(model: AppViewModel, data: Data, onView: (View) -> Unit, onOpen: 
             }
             item {
                 Column(Modifier.padding(top = 8.dp)) {
-                    Entry("امروز من", open(View.MyDay)) { onView(View.MyDay) }
-                    Entry("همه وظایف", open(View.All)) { onView(View.All) }
-                    Entry("تکمیل‌شده‌ها", open(View.Completed)) { onView(View.Completed) }
-                    Entry("واگذارشده‌ها", open(View.Delegated)) { onView(View.Delegated) }
-                    Entry("بایگانی", data.tasks.count { it.archivedAt != null }) { onView(View.Archived) }
+                    Entry("امروز من", open(View.MyDay), onClick = { onView(View.MyDay) })
+                    Entry("همه وظایف", open(View.All), onClick = { onView(View.All) })
+                    Entry("تکمیل‌شده‌ها", open(View.Completed), onClick = { onView(View.Completed) })
+                    Entry("واگذارشده‌ها", open(View.Delegated), onClick = { onView(View.Delegated) })
+                    Entry("بایگانی", data.tasks.count { it.archivedAt != null }, onClick = { onView(View.Archived) })
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 }
             }
