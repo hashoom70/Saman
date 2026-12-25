@@ -153,20 +153,29 @@ class Repository(context: Context) {
         dao.deleteBatch(batchId)
     }
 
-    suspend fun addList(name: String, icon: String, color: Long) {
-        dao.insert(TaskList(name = name, position = dao.nextPosition(), icon = icon, color = color))
+    suspend fun addList(name: String, icon: String, color: Long, parentId: Long? = null) {
+        dao.insert(TaskList(name = name, position = dao.nextPosition(), icon = icon, color = color, parentId = parentId))
         Widgets.refresh(app)
     }
 
     suspend fun listId(name: String): Long =
-        dao.allLists().firstOrNull { it.name == name }?.id ?: dao.insert(TaskList(name = name, position = dao.nextPosition()))
+        dao.allLists().firstOrNull { it.name == name && it.parentId == null }?.id ?: dao.insert(TaskList(name = name, position = dao.nextPosition()))
 
     suspend fun updateList(list: TaskList) = dao.update(list)
 
-    /** Tasks of a deleted list are kept, without a list. */
-    suspend fun deleteList(list: TaskList) = db.withTransaction {
-        edit(dao.tasksIn(list.id).map { it.id }) { it.copy(listId = null) }
-        dao.delete(list)
+    /**
+     * Tasks of a deleted list are kept. Those of a subgroup move to its parent; deleting a parent
+     * removes its subgroups too.
+     */
+    suspend fun deleteList(list: TaskList) {
+        db.withTransaction {
+            val removed = listOf(list) + dao.allLists().filter { it.parentId == list.id }
+            removed.forEach { item ->
+                edit(dao.tasksIn(item.id).map { it.id }) { it.copy(listId = list.parentId) }
+                dao.delete(item)
+            }
+        }
+        Widgets.refresh(app)
     }
 
     suspend fun addStep(taskId: Long, title: String) { dao.insert(Step(taskId = taskId, title = title)) }

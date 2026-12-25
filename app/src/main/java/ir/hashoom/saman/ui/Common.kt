@@ -94,4 +94,4 @@ fun PriorityDialog(onDismiss: () -> Unit, onPick: (Priority) -> Unit) =
 
 @Composable
 fun ListDialog(lists: List<TaskList>, onDismiss: () -> Unit, onPick: (Long?) -> Unit) =
-    PickDialog("فهرست", listOf<TaskList?>(null) + lists, { it?.name ?: "بدون فهرست" }, onDismiss, { onPick(it?.id) })
+    PickDialog("فهرست", listOf<TaskList?>(null) + ordered(lists), { item -> item?.let { listLabel(it, lists) } ?: "بدون فهرست" }, onDismiss, { onPick(it?.id) })

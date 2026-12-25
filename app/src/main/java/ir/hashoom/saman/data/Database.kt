@@ -29,6 +29,10 @@ data class TaskList(
     val icon: String = "",
     /** ARGB, or 0 for the app accent. */
     val color: Long = 0,
+    /** Set for a subgroup of another list. Only one level. */
+    val parentId: Long? = null,
+    /** A sort code chosen for this list; empty means newest first. */
+    val sort: String = "",
 )
 
 @Entity(
@@ -251,6 +255,13 @@ private val migration2to3 = object : Migration(2, 3) {
     }
 }
 
+private val migration3to4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE lists ADD COLUMN parentId INTEGER")
+        db.execSQL("ALTER TABLE lists ADD COLUMN sort TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 private val defaultLists = listOf(
     "خریدها" to "🛒", "ملاقات با افراد" to "🤝", "کارهای اینترنتی" to "🌐", "یادگیری و دغدغه‌ها" to "📚",
     "تغییر عادت‌ها" to "🔁", "تجربیات و آموخته‌ها" to "💡", "پروژه‌ها" to "🚀",
@@ -261,7 +272,7 @@ private val defaultLists = listOf(
         TaskList::class, Task::class, Step::class, Change::class, Batch::class,
         Attachment::class, Goal::class, Stage::class, GoalLog::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -276,13 +287,13 @@ abstract class AppDatabase : RoomDatabase() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         defaultLists.forEachIndexed { index, (name, icon) ->
                             db.execSQL(
-                                "INSERT INTO lists (uuid, name, position, icon, color) VALUES (?, ?, ?, ?, 0)",
+                                "INSERT INTO lists (uuid, name, position, icon, color, sort) VALUES (?, ?, ?, ?, 0, '')",
                                 arrayOf<Any>(UUID.randomUUID().toString(), name, index, icon),
                             )
                         }
                     }
                 })
-                .addMigrations(migration1to2, migration2to3)
+                .addMigrations(migration1to2, migration2to3, migration3to4)
                 .build()
                 .also { instance = it }
         }

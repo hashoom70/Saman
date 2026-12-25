@@ -72,13 +72,18 @@ class Transfers(context: Context) {
         }
     }
 
+    /** A list together with its subgroups, or null for everything. */
+    private suspend fun scope(listId: Long?): Set<Long>? =
+        listId?.let { id -> dao.allLists().filter { it.id == id || it.parentId == id }.map { it.id }.toSet() }
+
     private suspend fun csv(listId: Long?): String {
         val lists = dao.allLists().associateBy { it.id }
+        val scope = scope(listId)
         val header = listOf(
             "Title", "List", "Matrix", "Status", "Completed Date", "Due Date", "Jalali Due",
             "Importance", "DelegatedTo", "Notes", "Id",
         )
-        val rows = dao.allTasks().filter { listId == null || it.listId == listId }.map { task ->
+        val rows = dao.allTasks().filter { scope == null || it.listId in scope }.map { task ->
             listOf(
                 task.title, lists[task.listId]?.name ?: task.sourceList, task.priority.name,
                 if (task.completedAt != null) "Completed" else "NotStarted",
@@ -94,7 +99,8 @@ class Transfers(context: Context) {
     private suspend fun backup(listId: Long?): JSONObject {
         val lists = dao.allLists()
         val listUuid = lists.associate { it.id to it.uuid }
-        val tasks = dao.allTasks().filter { listId == null || it.listId == listId }
+        val scope = scope(listId)
+        val tasks = dao.allTasks().filter { scope == null || it.listId in scope }
         val taskUuid = tasks.associate { it.id to it.uuid }
         val goals = if (listId == null) dao.allGoals() else emptyList()
         val goalUuid = goals.associate { it.id to it.uuid }
@@ -104,9 +110,9 @@ class Transfers(context: Context) {
         return JSONObject()
             .put("format", FORMAT)
             .put("version", 1)
-            .put("lists", array(lists.filter { listId == null || it.id == listId }) {
+            .put("lists", array(lists.filter { scope == null || it.id in scope }) {
                 put("uuid", it.uuid); put("name", it.name); put("position", it.position)
-                put("icon", it.icon); put("color", it.color)
+                put("icon", it.icon); put("color", it.color); put("sort", it.sort); put("parent", listUuid[it.parentId])
             })
             .put("tasks", array(tasks) {
                 put("uuid", it.uuid); put("title", it.title); put("note", it.note)
@@ -268,11 +274,13 @@ class Transfers(context: Context) {
         rows("lists").forEach { item ->
             val uuid = item.getString("uuid")
             val name = item.getString("name")
-            listIds[uuid] = (lists.firstOrNull { it.uuid == uuid } ?: lists.firstOrNull { it.name == name })?.id
+            val parent = item.text("parent")?.let { listIds[it] }
+            listIds[uuid] = (lists.firstOrNull { it.uuid == uuid } ?: lists.firstOrNull { it.name == name && it.parentId == parent })?.id
                 ?: dao.insert(
                     TaskList(
                         uuid = uuid, name = name, position = dao.nextPosition(),
                         icon = item.optString("icon"), color = item.optLong("color"),
+                        parentId = parent, sort = item.optString("sort"),
                     ),
                 )
         }

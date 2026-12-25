@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import ir.hashoom.saman.core.Jalali
 import ir.hashoom.saman.data.Task
@@ -61,7 +62,6 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, defaultHour: Int, 
     // Local text state keeps the cursor stable; every keystroke is also written to the database.
     var title by rememberSaveable { mutableStateOf(task.title) }
     var note by rememberSaveable { mutableStateOf(task.note) }
-    var delegate by rememberSaveable { mutableStateOf(task.delegatedTo) }
     var step by rememberSaveable { mutableStateOf("") }
     var pickList by remember { mutableStateOf(false) }
     var pickPriority by remember { mutableStateOf(false) }
@@ -120,12 +120,15 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, defaultHour: Int, 
                 },
             )
 
+            OutlinedButton({ edit { it.copy(important = !it.important) } }, Modifier.fillMaxWidth()) {
+                Text(if (task.important) "★ ستاره‌دار" else "☆ افزودن ستاره", color = if (task.important) Gold else Color.Unspecified)
+            }
             OutlinedButton({ pickPriority = true }, Modifier.fillMaxWidth()) {
                 Dot(task.priority)
                 Text("  اولویت: ${task.priority.title}")
             }
             OutlinedButton({ pickList = true }, Modifier.fillMaxWidth()) {
-                Text("فهرست: ${data.lists.firstOrNull { it.id == task.listId }?.name ?: "بدون فهرست"}")
+                Text("فهرست: ${data.lists.firstOrNull { it.id == task.listId }?.let { listLabel(it, data.lists) } ?: "بدون فهرست"}")
             }
             OutlinedButton(
                 { edit { it.copy(myDay = if (it.myDay == today) null else today) } },
@@ -173,15 +176,7 @@ fun DetailScreen(model: AppViewModel, data: Data, task: Task, defaultHour: Int, 
             OutlinedButton({ attach.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text("افزودن عکس، فایل یا صوت") }
             RecordButton(model, task.id)
             if (task.sourceList.isNotEmpty()) Text("فهرست مبدأ: ${task.sourceList}")
-            if (task.important) Text("در Microsoft To Do مهم علامت خورده بود")
 
-            OutlinedTextField(
-                delegate,
-                { value -> delegate = value; edit { it.copy(delegatedTo = value) } },
-                Modifier.fillMaxWidth(),
-                label = { Text("واگذار شده به") },
-                singleLine = true,
-            )
             OutlinedTextField(
                 note,
                 { value -> note = value; edit { it.copy(note = value) } },

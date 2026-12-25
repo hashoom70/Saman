@@ -67,7 +67,7 @@ fun TransferScreen(model: AppViewModel, data: Data, onBack: () -> Unit) {
         }
     }
     if (picking) {
-        PickDialog("محدوده", listOf(0L) + data.lists.map { it.id }, { id -> data.lists.firstOrNull { it.id == id }?.name ?: "همه" }, { picking = false }, { listId = it })
+        PickDialog("محدوده", listOf(0L) + ordered(data.lists).map { it.id }, { id -> data.lists.firstOrNull { it.id == id }?.let { listLabel(it, data.lists) } ?: "همه" }, { picking = false }, { listId = it })
     }
     undo?.let { batch ->
         ConfirmDialog("همه وظایف این ورود، حتی ویرایش‌شده‌ها، حذف شوند؟", { undo = null }) { model.undoImport(batch.id) }

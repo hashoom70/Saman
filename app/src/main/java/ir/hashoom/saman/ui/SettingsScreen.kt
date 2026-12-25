@@ -12,7 +12,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import ir.hashoom.saman.data.Backups
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,9 +37,53 @@ private fun Toggle(title: String, value: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(model: AppViewModel, settings: Settings, onBack: () -> Unit) {
+fun SettingsScreen(model: AppViewModel, settings: Settings, onBack: () -> Unit, onTransfer: () -> Unit) {
     val context = LocalContext.current
+    var autoName by remember { mutableStateOf(Backups.target(context)) }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            Backups.choose(context, uri)
+            autoName = uri
+        }
+    }
+    fun show(key: String, title: String): @Composable () -> Unit = {
+        Toggle(title, key !in settings.hidden) { on ->
+            model.updateSettings { it.copy(hidden = if (on) it.hidden - key else it.hidden + key) }
+        }
+    }
+
     PageFrame("تنظیمات", onBack) {
+        OutlinedButton(onTransfer, Modifier.fillMaxWidth()) { Text("📥  انتقال اطلاعات (ورود و خروجی)") }
+
+        Text("پشتیبان خودکار (Google Drive)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (autoName == null) "یک بار فایل را در Drive بسازید؛ پس از هر بار خروج از برنامه به‌روز می‌شود. این همگام‌سازی دوطرفه نیست."
+            else "فعال است. " + (Backups.lastRun(context)?.let { "آخرین ذخیره: " + formatMoment(it) } ?: "هنوز ذخیره نشده"),
+        )
+        OutlinedButton({ pickBackup.launch("saman-auto-backup.zip") }, Modifier.fillMaxWidth()) {
+            Text(if (autoName == null) "ساخت فایل پشتیبان در Drive" else "تغییر فایل پشتیبان")
+        }
+        if (autoName != null) {
+            TextButton({ Backups.choose(context, null); autoName = null }) { Text("خاموش کردن پشتیبان خودکار") }
+        }
+
+        Text("صفحه اول", style = MaterialTheme.typography.titleMedium)
+        show("home:myday", "امروز من")()
+        show("home:all", "همه وظایف")()
+        show("home:done", "تکمیل‌شده‌ها")()
+        show("home:archived", "بایگانی")()
+        show("home:goals", "آیکون اهداف")()
+        show("home:matrix", "جدول ماتریس")()
+
+        Text("نوار افزودن وظیفه", style = MaterialTheme.typography.titleMedium)
+        show("chip:list", "فهرست")()
+        show("chip:priority", "اولویت")()
+        show("chip:remind", "یادآور")()
+        show("chip:repeat", "تکرار")()
+        show("chip:due", "سررسید")()
+        show("chip:myday", "امروز من")()
+        show("chip:star", "ستاره")()
+        show("chip:circle", "دایره کنار کادر")()
         Text("پوسته", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->

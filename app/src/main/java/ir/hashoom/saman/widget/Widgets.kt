@@ -1,6 +1,7 @@
 package ir.hashoom.saman.widget
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -22,19 +23,26 @@ import ir.hashoom.saman.data.AppDatabase
 import ir.hashoom.saman.data.Repository
 import ir.hashoom.saman.data.SettingsStore
 import ir.hashoom.saman.data.Task
+import ir.hashoom.saman.data.TaskList
+import ir.hashoom.saman.ui.listLabel
+import ir.hashoom.saman.ui.ordered
 import ir.hashoom.saman.ui.View
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 private const val EXTRA_COMPLETE = "complete"
 
-private fun viewTitle(code: String) = when (val view = View.decode(code)) {
+private fun viewTitle(code: String, lists: List<TaskList>) = when (val view = View.decode(code)) {
     View.MyDay -> "امروز من"
     is View.ByPriority -> view.priority.title
+    is View.ByList -> lists.firstOrNull { it.id == view.listId }?.let { listLabel(it, lists) } ?: "فهرست حذف‌شده"
     else -> "همه وظایف"
 }
+
+private fun choices(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
 
 /** An intent to open the app. The data makes intents with different extras distinct. */
 private fun open(context: Context, key: String, fill: Intent.() -> Unit): PendingIntent = PendingIntent.getActivity(
@@ -55,13 +63,24 @@ object Widgets {
     suspend fun draw(context: Context) {
         val manager = AppWidgetManager.getInstance(context) ?: return
         fun ids(type: Class<*>) = manager.getAppWidgetIds(ComponentName(context, type))
-        val code = SettingsStore(context).current().widgetView
+        val fallback = SettingsStore(context).current().widgetView
+        val lists = AppDatabase.get(context).dao().allLists()
 
         ids(TasksWidget::class.java).forEach { id ->
+            val code = choices(context).getString("$id", null) ?: fallback
             val views = RemoteViews(context.packageName, R.layout.widget_tasks)
-            views.setTextViewText(R.id.title, viewTitle(code))
-            views.setOnClickPendingIntent(R.id.title, open(context, "list") { putExtra(EXTRA_VIEW, code) })
-            views.setOnClickPendingIntent(R.id.add, open(context, "add") { putExtra(EXTRA_VIEW, code); putExtra(EXTRA_ADD, true) })
+            views.setTextViewText(R.id.title, viewTitle(code, lists) + "  ▾")
+            views.setOnClickPendingIntent(
+                R.id.title,
+                PendingIntent.getActivity(
+                    context, id,
+                    Intent(context, WidgetPickActivity::class.java)
+                        .setData(Uri.parse("saman://pick/$id"))
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            views.setOnClickPendingIntent(R.id.add, open(context, "add$id") { putExtra(EXTRA_VIEW, code); putExtra(EXTRA_ADD, true) })
             val service = Intent(context, TasksWidgetService::class.java)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 .setData(Uri.parse("saman://rows/$id"))
@@ -119,6 +138,28 @@ class TasksWidget : BaseWidget()
 class MatrixWidget : BaseWidget()
 class AddWidget : BaseWidget()
 
+/** The list switcher opened from a widget's title. */
+class WidgetPickActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
+        CoroutineScope(Dispatchers.Main).launch {
+            val lists = withContext(Dispatchers.IO) { AppDatabase.get(applicationContext).dao().allLists() }
+            val codes = listOf("myday", "all") + ordered(lists).map { "l:${it.id}" } +
+                Priority.entries.map { "p:${it.name}" }
+            if (isFinishing || isDestroyed) return@launch
+            AlertDialog.Builder(this@WidgetPickActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("نمایش در ویجت")
+                .setItems(codes.map { viewTitle(it, lists) }.toTypedArray()) { _, index ->
+                    choices(applicationContext).edit().putString("$id", codes[index]).apply()
+                    Widgets.refresh(applicationContext)
+                }
+                .setOnDismissListener { finish() }
+                .show()
+        }
+    }
+}
+
 /** Handles a tap on a widget row without showing a screen of its own. */
 class WidgetActionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,9 +182,10 @@ class WidgetActionActivity : Activity() {
 }
 
 class TasksWidgetService : RemoteViewsService() {
-    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory = Factory(applicationContext)
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
+        Factory(applicationContext, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
 
-    private class Factory(private val context: Context) : RemoteViewsFactory {
+    private class Factory(private val context: Context, private val widgetId: Int) : RemoteViewsFactory {
         private var tasks = emptyList<Task>()
 
         override fun onCreate() {}
@@ -151,9 +193,13 @@ class TasksWidgetService : RemoteViewsService() {
         // Called on a background thread, where blocking is allowed.
         override fun onDataSetChanged() {
             tasks = runBlocking {
-                val view = View.decode(SettingsStore(context).current().widgetView)
-                AppDatabase.get(context).dao().allTasks()
-                    .filter { view.matches(it) && it.completedAt == null }
+                val view = View.decode(
+                    choices(context).getString("$widgetId", null) ?: SettingsStore(context).current().widgetView,
+                )
+                val dao = AppDatabase.get(context).dao()
+                val lists = dao.allLists()
+                dao.allTasks()
+                    .filter { view.matches(it, lists) && it.completedAt == null }
                     .sortedByDescending { it.createdAt }
                     .take(50)
             }

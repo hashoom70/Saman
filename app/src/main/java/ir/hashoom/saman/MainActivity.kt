@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ir.hashoom.saman.data.Backups
 import ir.hashoom.saman.ui.App
 import ir.hashoom.saman.widget.Widgets
 
@@ -50,5 +51,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         Widgets.refresh(this)
+        Backups.schedule(this)
     }
 }

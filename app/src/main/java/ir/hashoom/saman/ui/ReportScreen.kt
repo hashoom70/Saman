@@ -60,7 +60,7 @@ fun ReportScreen(model: AppViewModel, data: Data, onBack: () -> Unit) {
     val previous = Period.of(kind, period.start - 1)
     val current = build(data, period)
     val before = build(data, previous)
-    fun name(id: Long?) = if (id == null) "بدون فهرست" else data.lists.firstOrNull { it.id == id }?.name ?: "فهرست حذف‌شده"
+    fun name(id: Long?) = if (id == null) "بدون فهرست" else data.lists.firstOrNull { it.id == id }?.let { listLabel(it, data.lists) } ?: "فهرست حذف‌شده"
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {

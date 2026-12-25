@@ -139,7 +139,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Assigns inbox tasks to the list suggested for them, or to a list named like their source. */
     fun sortInbox(ids: Set<Long>, fromSource: Boolean): Unit = run {
         var moved = 0
-        val names = data.value.lists.map { it.name }
+        val names = data.value.lists.filter { it.parentId == null }.map { it.name }
         data.value.tasks.filter { it.id in ids }.groupBy { task ->
             if (fromSource) task.sourceList.trim().ifEmpty { null }
             else Transfer.suggestList(task.title, task.note, task.sourceList, names)
@@ -159,7 +159,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setDone(task: Task, done: Boolean) =
         edit(task.id) { it.copy(completedAt = if (done) it.completedAt ?: System.currentTimeMillis() else null) }
 
-    fun addList(name: String, icon: String, color: Long): Unit = run { addList(name, icon, color) }
+    fun addList(name: String, icon: String, color: Long, parentId: Long? = null): Unit = run { addList(name, icon, color, parentId) }
     fun updateList(list: TaskList): Unit = run { updateList(list) }
     fun deleteList(list: TaskList): Unit = run { deleteList(list) }
     fun addStep(taskId: Long, title: String): Unit = run { addStep(taskId, title) }

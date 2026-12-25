@@ -16,6 +16,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,18 +71,18 @@ fun App(request: LaunchRequest?, onHandled: () -> Unit, model: AppViewModel = vi
                 DetailScreen(model, data, task, settings.reminderHour, onBack = { taskId = 0 })
             } else if (current != null) {
                 BackHandler { view = null }
-                TaskScreen(model, data, settings, View.decode(current), focusAdd, onBack = { view = null; focusAdd = false }, onOpen = { taskId = it })
+                key(current) { TaskScreen(model, data, settings, View.decode(current), focusAdd, onBack = { view = null; focusAdd = false }, onOpen = { taskId = it }, onView = { view = it.encode() }) }
             } else if (page != null) {
                 BackHandler { page = null }
                 val back = { page = null }
                 when (page) {
                     Page.TRANSFER -> TransferScreen(model, data, back)
                     Page.REPORTS -> ReportScreen(model, data, back)
-                    Page.SETTINGS -> SettingsScreen(model, settings, back)
+                    Page.SETTINGS -> SettingsScreen(model, settings, back, onTransfer = { page = Page.TRANSFER })
                     else -> GoalsScreen(model, data, back)
                 }
             } else {
-                HomeScreen(model, data, onView = { view = it.encode() }, onOpen = { taskId = it }, onPage = { page = it })
+                HomeScreen(model, data, settings, onView = { view = it.encode() }, onOpen = { taskId = it }, onPage = { page = it })
             }
             Messages(model)
         }

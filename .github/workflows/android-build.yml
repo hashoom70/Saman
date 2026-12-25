@@ -4,14 +4,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      build-type: { type: choice, options: [debug, release], default: debug }
+      build-type: { type: choice, options: [debug, release], default: release }
 permissions:
   contents: read
 jobs:
   android:
     uses: hashoom70/android-build-tools/.github/workflows/android.yml@1230562a92faf33cff5fcd73856913aadfe55889
     with:
-      build-type: ${{ inputs.build-type || 'debug' }}
+      build-type: ${{ inputs.build-type || 'release' }}
       java-version: "17"
       gradle-module: app
       test-command: bash ./gradlew --no-daemon :app:testDebugUnitTest

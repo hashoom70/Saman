@@ -2,6 +2,7 @@ package ir.hashoom.saman.ui
 
 import ir.hashoom.saman.core.Priority
 import ir.hashoom.saman.data.Task
+import ir.hashoom.saman.data.TaskList
 import java.time.LocalDate
 
 /** A view over the tasks. Encoded as a string so it survives process death. */
@@ -9,7 +10,6 @@ sealed interface View {
     data object All : View
     data object MyDay : View
     data object Completed : View
-    data object Delegated : View
     data object Archived : View
     data object Inbox : View
     data class ByPriority(val priority: Priority) : View
@@ -19,23 +19,22 @@ sealed interface View {
         All -> "all"
         MyDay -> "myday"
         Completed -> "done"
-        Delegated -> "delegated"
         Archived -> "archived"
         Inbox -> "inbox"
         is ByPriority -> "p:${priority.name}"
         is ByList -> "l:$listId"
     }
 
-    fun matches(task: Task): Boolean {
+    /** [lists] is needed so that a list also shows the tasks of its subgroups. */
+    fun matches(task: Task, lists: List<TaskList>): Boolean {
         if (this == Archived) return task.archivedAt != null
         if (task.archivedAt != null) return false
         return when (this) {
             All -> true
             MyDay -> task.myDay == LocalDate.now().toEpochDay()
             Completed -> task.completedAt != null
-            Delegated -> task.delegatedTo.isNotBlank()
             is ByPriority -> task.priority == this.priority
-            is ByList -> task.listId == this.listId
+            is ByList -> task.listId == this.listId || lists.any { it.id == task.listId && it.parentId == this.listId }
             Archived -> false
             Inbox -> task.inbox
         }
@@ -45,7 +44,6 @@ sealed interface View {
         fun decode(value: String): View = when {
             value == "myday" -> MyDay
             value == "done" -> Completed
-            value == "delegated" -> Delegated
             value == "archived" -> Archived
             value == "inbox" -> Inbox
             value.startsWith("p:") -> ByPriority(Priority.valueOf(value.drop(2)))
@@ -54,3 +52,14 @@ sealed interface View {
         }
     }
 }
+
+/** "parent / subgroup" for a subgroup. */
+fun listLabel(list: TaskList, lists: List<TaskList>): String {
+    val parent = lists.firstOrNull { it.id == list.parentId }
+    return if (parent == null) "${list.icon} ${list.name}".trim() else "${parent.name} / ${list.name}"
+}
+
+/** Each list followed by its subgroups. */
+fun ordered(lists: List<TaskList>): List<TaskList> =
+    lists.filter { list -> list.parentId == null || lists.none { it.id == list.parentId } }
+        .flatMap { parent -> listOf(parent) + lists.filter { it.parentId == parent.id } }

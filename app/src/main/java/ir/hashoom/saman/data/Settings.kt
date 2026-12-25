@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -21,6 +22,8 @@ data class Settings(
     val reminderHour: Int = 9,
     /** A View code: which tasks the list widget shows. */
     val widgetView: String = "myday",
+    /** Keys of home entries and add-bar buttons the user turned off. */
+    val hidden: Set<String> = emptySet(),
 )
 
 private val Context.store by preferencesDataStore("settings")
@@ -34,6 +37,7 @@ class SettingsStore(context: Context) {
     private val confirmDelete = booleanPreferencesKey("confirmDelete")
     private val reminderHour = intPreferencesKey("reminderHour")
     private val widgetView = stringPreferencesKey("widgetView")
+    private val hidden = stringSetPreferencesKey("hidden")
 
     val flow = app.store.data.map { p ->
         val d = Settings()
@@ -45,6 +49,7 @@ class SettingsStore(context: Context) {
             confirmDelete = p[confirmDelete] ?: d.confirmDelete,
             reminderHour = p[reminderHour] ?: d.reminderHour,
             widgetView = p[widgetView] ?: d.widgetView,
+            hidden = p[hidden] ?: d.hidden,
         )
     }
 
@@ -60,6 +65,7 @@ class SettingsStore(context: Context) {
             p[confirmDelete] = new.confirmDelete
             p[reminderHour] = new.reminderHour
             p[widgetView] = new.widgetView
+            p[hidden] = new.hidden
         }
     }
 }
