@@ -15,7 +15,7 @@ jobs:
       java-version: "17"
       gradle-module: app
       test-command: bash ./gradlew --no-daemon :app:testDebugUnitTest
-      post-build: cat app/schemas/*/2.json
+      post-build: cat app/schemas/*/*.json
     secrets:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
