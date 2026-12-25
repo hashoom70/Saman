@@ -1,0 +1,22 @@
+name: Android build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build-type: { type: choice, options: [debug, release], default: debug }
+permissions:
+  contents: read
+jobs:
+  android:
+    uses: hashoom70/android-build-tools/.github/workflows/android.yml@1230562a92faf33cff5fcd73856913aadfe55889
+    with:
+      build-type: ${{ inputs.build-type || 'debug' }}
+      java-version: "17"
+      gradle-module: app
+      test-command: bash ./gradlew --no-daemon :app:testDebugUnitTest
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
